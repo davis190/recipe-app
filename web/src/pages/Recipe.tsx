@@ -4,6 +4,7 @@ import { RatingPanel } from "../components/Ratings";
 import RecipeTable from "../components/RecipeTable";
 import TagEditor from "../components/TagEditor";
 import GroceryPanel from "../components/Grocery";
+import NutritionPanel from "../components/Nutrition";
 import ShareLinks from "../components/ShareLinks";
 import { FeedbackBox, FeedbackList, HousePanel, ProposalCard, VersionBar } from "../components/Variations";
 import { api } from "../lib/api";
@@ -59,7 +60,7 @@ export default function Recipe() {
     api<RecipeResponse>(`/recipes/${rid}?${qs}`).then(setData).catch((e) => setError(e.message));
   }, [rid, qs]);
   useEffect(load, [load]);
-  const drafting = data?.proposals.some((p) => p.status === "drafting");
+  const drafting = data?.proposals.some((p) => p.status === "drafting") || data?.nutrition?.status === "estimating";
   useEffect(() => {                                 // a suggestion takes ~10–30 s in the worker: poll until it lands
     if (!drafting) return;
     const t = setTimeout(load, 3000);
@@ -251,6 +252,8 @@ export default function Recipe() {
       {v.table.issues.length > 0 && shown === "list" && <p className="muted small">The table view isn't available for this recipe yet.</p>}
 
       <GroceryPanel rid={rid!} qs={qs} open={params.get("grocery") === "1"} />
+
+      {data.nutrition && <NutritionPanel rid={rid!} version={data.version.n} n={data.nutrition} onChange={load} />}
 
       {v.notes.length > 0 && <section className="card"><h2>Notes</h2><ul>{v.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></section>}
 

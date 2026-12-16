@@ -8,6 +8,7 @@ export interface Me {
   household: HouseholdPerson[];
   household_invites: HouseholdInvite[];
   inbox_unseen?: number;
+  health?: { linked: boolean };
 }
 
 export interface CookbookSummary { cbid: string; name: string; default: boolean; role: Role; owner: string }
@@ -60,6 +61,14 @@ export interface RecipeResponse {
   ratings: RatingChip[]; raters: Rater[]; similar: { rid: string; title: string }[];
   view: RecipeView;
   versions: VersionInfo[]; feedback: Feedback[]; proposals: Proposal[]; house: HouseConflict[];
+  nutrition?: Nutrition | null;
+}
+export interface NutrientValue { value: number; low?: number | null; high?: number | null; unit: string; complete: boolean }
+export interface Nutrition {
+  status: "estimating" | "ready" | "error" | "no_servings"; servings?: number | null; error?: string;
+  per_serving?: Record<string, NutrientValue>; labels?: Record<string, string>;
+  coverage?: { complete: string[]; partial: string[]; missing: string[] };
+  not_counted?: { item: string; why: string }[];
 }
 export interface Change { label: string; reason: string }
 export interface VersionInfo { n: number; kind: "import" | "variation"; created_at: string; by: string; summary: string;

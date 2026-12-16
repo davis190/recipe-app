@@ -51,15 +51,20 @@ def can_spend(pid: str) -> bool:
     return _row(f"PERSON#{pid}")["usd"] < USER_USD_PER_DAY and _row("ALL")["usd"] < GLOBAL_USD_PER_DAY
 
 
-def record(pid: str, *, imports: int = 0, drafts: int = 0, usd: float = 0.0) -> None:
+def record(pid: str, *, imports: int = 0, drafts: int = 0, nutrition: int = 0, usd: float = 0.0) -> None:
     ttl = int(time.time()) + 40 * 86400
     for sk in (f"PERSON#{pid}", "ALL"):
         r = _row(sk)
         r["imports"] += imports
         r["drafts"] = r.get("drafts", 0) + drafts
+        r["nutrition"] = r.get("nutrition", 0) + nutrition      # estimates asked of healthagent (it pays the model)
         r["usd"] = round(r["usd"] + usd, 6)
         r["ttl"] = ttl
         db.events().put(r)
+
+
+def nutrition_today(pid: str) -> int:
+    return _row(f"PERSON#{pid}").get("nutrition", 0)
 
 
 def today(pid: str) -> dict:

@@ -46,8 +46,19 @@ Parameters:
     Default: ""
     Description: S3 key of the built web app zip (empty → no publish)
 
+  HealthFunctionArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Default: /recipeagent/health/function_arn
+    Description: SSM — healthagent's integrations function ("none" = integration off; SPEC §9)
+  HealthCallerRoleArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Default: /recipeagent/health/caller_role_arn
+    Description: SSM — the health account's role allowed to invoke our integrations function ("none" = nobody)
+
 Conditions:
   HasSite: !Not [!Equals [!Ref SiteCodeKey, ""]]
+  HasHealth: !Not [!Equals [!Ref HealthFunctionArn, "none"]]
+  HasHealthCaller: !Not [!Equals [!Ref HealthCallerRoleArn, "none"]]
   HasGoogle: !Equals [!Ref GoogleConfigured, "yes"]
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
 
@@ -67,6 +78,8 @@ Globals:
         EVENTS_TABLE: !Ref EventsTable
         DATA_BUCKET: !Ref DataBucket
         SITE_URL: !Sub https://${SiteDomain}
+        HEALTH_FUNCTION: !Ref HealthFunctionArn
+        HEALTH_CALLER_ROLE: !If [HasHealth, !GetAtt HealthCallerRole.Arn, "none"]
 
 Resources:
   DepsLayer:
@@ -340,6 +353,10 @@ Resources:
               Effect: Allow
               Action: ssm:GetParameter
               Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/slack/*
+            - Sid: Health           # link status, Log as meal (SPEC §9)
+              Effect: Allow
+              Action: sts:AssumeRole
+              Resource: !Sub arn:aws:iam::${AWS::AccountId}:role/recipeagent-${Stage}-HealthCallerRole-*
       Events:
         Api:
           Type: HttpApi
@@ -381,9 +398,59 @@ Resources:
               Effect: Allow
               Action: ssm:GetParameter
               Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/slack/*
+            - Sid: Health        # nutrition estimates (SPEC §9)
+              Effect: Allow
+              Action: sts:AssumeRole
+              Resource: !Sub arn:aws:iam::${AWS::AccountId}:role/recipeagent-${Stage}-HealthCallerRole-*
       EventInvokeConfig:
         MaximumRetryAttempts: 1
         MaximumEventAgeInSeconds: 3600
+
+  # ── healthagent integration (SPEC §9; src/recipeagent/health.py, handlers/integrations.py) ────────────────
+  HealthCallerRole:              # the one role healthagent's resource policy allows; web API + worker assume it.
+    Type: AWS::IAM::Role         # Auto-named (the pipeline has CAPABILITY_IAM); its ARN is an output for the health account.
+    Condition: HasHealth
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow      # the web API's and import worker's roles (by name: a direct reference is circular)
+            Principal: { AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root" }
+            Action: sts:AssumeRole
+            Condition:
+              ArnLike:
+                aws:PrincipalArn:
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/recipeagent-${Stage}-WebApiFunctionRole-*
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/recipeagent-${Stage}-ImportWorkerFunctionRole-*
+      Policies:
+        - PolicyName: invoke-healthagent-integrations
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !Ref HealthFunctionArn
+
+  IntegrationsFunction:          # healthagent's calls (recipes.search); no HTTP route
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub recipeagent-${Stage}-integrations
+      Handler: recipeagent.handlers.integrations.handler
+      LoggingConfig: { LogGroup: !Ref IntegrationsLogs }
+      Policies:
+        - DynamoDBReadPolicy: { TableName: !Ref DataTable }
+
+  IntegrationsInvokePermission:  # exactly one caller: the health account's healthagent-recipecaller role
+    Type: AWS::Lambda::Permission
+    Condition: HasHealthCaller
+    Properties:
+      FunctionName: !Ref IntegrationsFunction
+      Action: lambda:InvokeFunction
+      Principal: !Ref HealthCallerRoleArn
+
+  IntegrationsLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/integrations", RetentionInDays: 30 }
 
   ImportWorkerErrorsAlarm:
     Type: AWS::CloudWatch::Alarm
@@ -705,6 +772,13 @@ Resources:
     Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/site-deployer", RetentionInDays: 14 }
 
 Outputs:
+  IntegrationsFunctionArn:
+    Description: For the health account's SSM /healthagent/recipes/function_arn
+    Value: !GetAtt IntegrationsFunction.Arn
+  HealthCallerRoleOutput:
+    Condition: HasHealth
+    Description: For the health account's SSM /healthagent/recipes/caller_role_arn
+    Value: !GetAtt HealthCallerRole.Arn
   SlackRequestUrl:
     Description: Request URL for the Slack app (events, slash command, interactivity) — slack/manifest.yaml
     Value: !Sub https://${SiteDomain}/api/slack/events

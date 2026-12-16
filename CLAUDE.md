@@ -18,17 +18,18 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
     corrections), `tags.py` (tags per cookbook, the AI tagger's rules, cook next), `ratings.py` (ratings +
     who sees them), `variations.py` (feedback, suggested variations as diffs applied by code, versions, pin, inbox),
     `preferences.py` (house preferences + conflicts), `grocery.py` (grocery list + check-offs), `shares.py` (public
-    share links), `search.py` (word search + filters), `dedupe.py` (looks-like-the-same-dish), `schema.py` (extraction JSON schema + `normalize`: grounding, provenance, derived values, review
+    share links), `nutrition.py` (healthagent nutrition per version, Log as meal — who sees it), `search.py` (word search + filters), `dedupe.py` (looks-like-the-same-dish), `schema.py` (extraction JSON schema + `normalize`: grounding, provenance, derived values, review
     list), `table.py` (tabular layout from the step graph), `units.py` (all unit math), `render.py` (display view)
   - `imports.py` (import jobs: Source → extract → normalize → save + keep media), `ingest/` (`fetch.py`
     SSRF-safe fetch, `html.py` JSON-LD + readable text, `media.py` uploads + type checks, `pdf.py`, `video.py`
     ffmpeg stills, `transcribe.py`, `social.py` yt-dlp), `blobs.py` (S3 + in-memory twin), `llm.py` (Claude on Bedrock, structured output, fallbacks; `FAKE` in tests),
-    `usage.py` (daily limits), `config/models.json` (the only place model ids live), `prompts/` (extract, tag, variation)
+    `usage.py` (daily limits), `health.py` (healthagent client: assume role → cross-account invoke; `FAKE` in tests),
+    `contract.py` + `config/health_contract.json` (the shared healthagent contract — identical file in both repos), `config/models.json` (the only place model ids live), `prompts/` (extract, tag, variation)
   - `slack/` — `api.py` (Web API client; `FAKE` in tests), `verify.py`, `links.py` (Slack user ↔ person by email,
     channel ↔ cookbook), `blocks.py` (cards), `render.py` (table PNG), `notify.py` (import results → thread)
   - `handlers/` — Lambda entry points: `web_api` (routes listed in its docstring), `import_worker` (import jobs,
     autotagging and suggested variations — the only Lambda with Bedrock; ffmpeg layer, 15 min), `slack_ingress` (verify + ack + enqueue), `slack_worker` (messages, buttons,
-    `/recipe`), `ops_notifier` (SNS → Slack ops channel), `cognito_google` (custom
+    `/recipe`), `ops_notifier` (SNS → Slack ops channel), `integrations` (healthagent's calls: recipes.search; no HTTP route), `cognito_google` (custom
     resource: Google IdP from SSM), `site_deployer` (custom resource: publish the SPA zip)
   - `db.py` — DynamoDB + identical in-memory twin (`put_new`, `put_if_revision`, `update_if` are the only
     concurrency primitives); `settings.py` — env vars
@@ -47,6 +48,8 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
 ## Rules
 - The caller is always the verified JWT login (`web_api.caller` → `people.sign_in`), never a request field. The one
   exception is `GET /api/public/*` (share links, `web_api.PUBLIC`): no caller, and nothing personal in the response.
+  healthagent's calls (`handlers/integrations`) come over IAM and assert a verified email; they get no ratings,
+  feedback or preferences. Change `config/health_contract.json` only together with the healthagent repo's copy.
 - Non-members get 404 for a cookbook (don't reveal it exists); members without the role get 403.
 - Every rule lives in `domain/`; handlers only parse, call, and map errors. Add a test with each rule.
 - Logs carry route, status, duration and ids only — no emails, names or recipe content.
@@ -71,3 +74,7 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
    `/recipeagent/slack/bot_token` (xoxb-…) and `/recipeagent/slack/signing_secret`, then
    `python scripts/slack_setup.py --ops-channel <channel id>` (saves `slack/team_id` and `slack/ops_channel`).
    In Slack: `/invite @recipes` to a channel and `/recipe link <cookbook>`; DMs work without linking.
+6. healthagent (done 2026-12-16): SSM Strings `/recipeagent/health/function_arn` (healthagent stack output
+   `IntegrationsFunctionArn`) and `/recipeagent/health/caller_role_arn` (its output `SearchCallerRoleArn`); `none`
+   turns a side off. The health account stores ours (`IntegrationsFunctionArn`, `HealthCallerRoleOutput`) under
+   `/healthagent/recipes/`. People opt in there: `/health integrations enable recipes`.

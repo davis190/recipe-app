@@ -202,3 +202,10 @@ a.button, .grocery .row button:not(.link), .card > button:not(.link):not(.primar
 .cooknav { display: flex; justify-content: space-between; gap: 12px; max-width: 46rem; width: 100%; margin: 12px auto 0; }
 .cooknav button { flex: 1; font-size: 20px; padding: 14px; }
 .cookall { max-width: 46rem; width: 100%; margin: 12px auto 0; font-size: 18px; }
+
+/* phase 8: nutrition from healthagent */
+.nutrition table.nut { border-collapse: collapse; margin: .25rem 0 .5rem; }
+.nutrition table.nut th { text-align: left; font-weight: 500; padding: .2rem 1.2rem .2rem 0; }
+.nutrition table.nut td { padding: .2rem 0; font-variant-numeric: tabular-nums; }
+.nutrition .row input { flex: 0 0 4rem; width: 4rem; }
+.nutrition .ok { color: var(--accent); }

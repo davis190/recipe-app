@@ -37,6 +37,10 @@ Routes (all under /api):
   GET    /recipes/{rid}/grocery?v=&scale=&units=   PUT …/grocery {key, on}   DELETE …/grocery ("new trip")
   GET    /recipes/{rid}/shares                 POST /recipes/{rid}/shares {version?}   DELETE …/shares/{token}
   GET    /public/shares/{token}?scale=&units=  NO AUTH — the shared recipe, nothing personal (shares.py)
+  POST   /recipes/{rid}/nutrition {version?}   estimate again (healthagent; linked people only — nutrition.py)
+  POST   /recipes/{rid}/log-meal {servings, version?, request_id?}   POST /recipes/{rid}/save-meal {version?, request_id?}
+                                               pending proposals the person confirms in healthagent
+  POST   /me/health                            check the healthagent link again
   PATCH  /recipes/{rid} {field, id?, value, revision}   correction (edit in place)
   POST   /recipes/{rid}/cookbooks {cbid}       DELETE /recipes/{rid}/cookbooks/{cb}     DELETE /recipes/{rid}
 
@@ -55,6 +59,7 @@ from recipeagent import imports
 from recipeagent.domain import (
     cookbooks,
     grocery,
+    nutrition,
     people,
     preferences,
     ratings,
@@ -113,7 +118,12 @@ def me(p, _e, _m):
 
     return {"person": people.public(p) | {"email": p["email"]}, "household": hh,
             "household_invites": people.household_invites(p), "usage": usage.today(p["pid"]),
-            "inbox_unseen": variations.unseen(p)}
+            "inbox_unseen": variations.unseen(p), "health": {"linked": nutrition.linked(p)}}
+
+
+def me_health(p, e, _m):
+    nutrition.linked(p, refresh=True)
+    return me(p, e, _m)
 
 
 def me_update(p, e, _m):
@@ -296,7 +306,41 @@ def _view(p, rid: str, e: dict, n: int | None = None) -> dict:
     return {k: r[k] for k in keys} | {
         "view": render.view(r["doc"], scale=scale, system=q.get("units") or "both"),
         "versions": variations.versions(p, rid), "feedback": variations.feedback_for(p, rid),
-        "proposals": variations.proposals(p, rid)}
+        "proposals": variations.proposals(p, rid),
+        "nutrition": nutrition.for_view(p, rid, r["version"]["n"], r["doc"])}
+
+
+def _version_arg(b: dict) -> int | None:
+    v = b.get("version")
+    if v in (None, ""):
+        return None
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        raise Invalid("version must be a number.") from None
+
+
+def _request_id(b: dict) -> str | None:
+    rq = b.get("request_id")
+    return rq if isinstance(rq, str) and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", rq) else None
+
+
+def nutrition_start(p, e, m):
+    b = _body(e)
+    r = recipes.get(p, m[0], _version_arg(b))
+    if not nutrition.linked(p):
+        raise Forbidden("Link healthagent first: in Slack, /health integrations enable recipes.")
+    return {"nutrition": nutrition.start(p, m[0], r["version"]["n"], r["doc"], force=True)}
+
+
+def log_meal(p, e, m):
+    b = _body(e)
+    return nutrition.log_meal(p, m[0], _version_arg(b), b.get("servings"), _request_id(b))
+
+
+def save_meal(p, e, m):
+    b = _body(e)
+    return nutrition.save_meal(p, m[0], _version_arg(b), _request_id(b))
 
 
 def recipe_get(p, e, m):
@@ -446,6 +490,7 @@ PUBLIC = [("GET", rf"/api/public/shares/{_SHARE}", public_share)]
 ROUTES = [
     ("GET", r"/api/me", me),
     ("PATCH", r"/api/me", me_update),
+    ("POST", r"/api/me/health", me_health),
     ("GET", r"/api/cookbooks", cb_list),
     ("POST", r"/api/cookbooks", cb_create),
     ("GET", rf"/api/cookbooks/{_ID}", cb_get),
@@ -476,6 +521,9 @@ ROUTES = [
     ("POST", r"/api/uploads", uploads_create),
     ("POST", r"/api/imports", import_start),
     ("GET", rf"/api/imports/{_ID}", import_get),
+    ("POST", rf"/api/recipes/{_ID}/nutrition", nutrition_start),
+    ("POST", rf"/api/recipes/{_ID}/log-meal", log_meal),
+    ("POST", rf"/api/recipes/{_ID}/save-meal", save_meal),
     ("GET", rf"/api/recipes/{_ID}", recipe_get),
     ("PATCH", rf"/api/recipes/{_ID}", recipe_correct),
     ("DELETE", rf"/api/recipes/{_ID}", recipe_delete),

@@ -1,0 +1,131 @@
+{
+  "$comment": "recipeagent <-> healthagent integration contract, v1. The SAME file lives in both repos (recipe-app: src/recipeagent/config/health_contract.json, cholesterol-app: src/healthagent/config/recipeagent_contract.json). Change both together; each repo's tests validate its in-memory twin against it. Transport: cross-account lambda:InvokeFunction; the callee's resource policy allows exactly one caller role.",
+  "version": 1,
+  "$defs": {
+    "email": {"type": "string", "minLength": 3, "maxLength": 254},
+    "request_id": {"type": "string", "minLength": 8, "maxLength": 128},
+    "ref": {"type": "string", "minLength": 16, "maxLength": 64},
+    "title": {"type": "string", "minLength": 1, "maxLength": 200},
+    "url": {"type": "string", "maxLength": 500},
+    "num": {"type": ["number", "null"], "minimum": 0},
+    "nutrient": {
+      "type": "object", "additionalProperties": false, "required": ["value", "unit", "complete"],
+      "properties": {"value": {"type": "number", "minimum": 0}, "low": {"$ref": "#/$defs/num"},
+                     "high": {"$ref": "#/$defs/num"}, "unit": {"type": "string", "maxLength": 10},
+                     "complete": {"type": "boolean"}}
+    },
+    "per_serving": {"type": "object", "maxProperties": 30, "additionalProperties": {"$ref": "#/$defs/nutrient"}},
+    "error": {
+      "type": "object", "additionalProperties": false, "required": ["ok", "error"],
+      "properties": {"ok": {"const": false},
+                     "error": {"enum": ["bad_request", "not_linked", "estimate_expired", "unavailable", "internal"]},
+                     "message": {"type": "string", "maxLength": 300}}
+    }
+  },
+  "ops": {
+    "link.status": {
+      "direction": "recipe->health",
+      "request": {"type": "object", "additionalProperties": false, "required": ["op", "email", "request_id"],
+                  "properties": {"op": {"const": "link.status"}, "email": {"$ref": "#/$defs/email"},
+                                 "request_id": {"$ref": "#/$defs/request_id"}}},
+      "response": {"type": "object", "additionalProperties": false, "required": ["ok", "linked"],
+                   "properties": {"ok": {"const": true}, "linked": {"type": "boolean"}}}
+    },
+    "nutrition.estimate": {
+      "direction": "recipe->health",
+      "request": {
+        "type": "object", "additionalProperties": false, "required": ["op", "email", "request_id", "recipe"],
+        "properties": {
+          "op": {"const": "nutrition.estimate"}, "email": {"$ref": "#/$defs/email"},
+          "request_id": {"$ref": "#/$defs/request_id"},
+          "recipe": {
+            "type": "object", "additionalProperties": false, "required": ["title", "servings", "ingredients"],
+            "properties": {
+              "title": {"$ref": "#/$defs/title"},
+              "servings": {"type": "number", "exclusiveMinimum": 0, "maximum": 200},
+              "ingredients": {
+                "type": "array", "minItems": 1, "maxItems": 80,
+                "items": {
+                  "type": "object", "additionalProperties": false, "required": ["id", "item", "text"],
+                  "properties": {
+                    "id": {"type": "string", "minLength": 1, "maxLength": 40},
+                    "item": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "text": {"type": "string", "maxLength": 400},
+                    "qty": {"$ref": "#/$defs/num"}, "qty_max": {"$ref": "#/$defs/num"},
+                    "unit": {"type": ["string", "null"], "maxLength": 40},
+                    "grams": {"$ref": "#/$defs/num"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "response": {
+        "type": "object", "additionalProperties": false,
+        "required": ["ok", "estimate_ref", "servings", "per_serving", "coverage", "ingredients"],
+        "properties": {
+          "ok": {"const": true}, "estimate_ref": {"$ref": "#/$defs/ref"}, "servings": {"type": "number"},
+          "per_serving": {"$ref": "#/$defs/per_serving"},
+          "coverage": {"type": "object", "additionalProperties": false, "required": ["complete", "partial", "missing"],
+                       "properties": {"complete": {"type": "array", "items": {"type": "string"}},
+                                      "partial": {"type": "array", "items": {"type": "string"}},
+                                      "missing": {"type": "array", "items": {"type": "string"}}}},
+          "ingredients": {
+            "type": "array",
+            "items": {"type": "object", "additionalProperties": false, "required": ["id", "status"],
+                      "properties": {"id": {"type": "string"},
+                                     "status": {"enum": ["counted", "no_amount", "no_match", "no_weight"]},
+                                     "food": {"type": "string", "maxLength": 200},
+                                     "source": {"type": "string", "maxLength": 40},
+                                     "grams": {"$ref": "#/$defs/num"}}}
+          }
+        }
+      }
+    },
+    "meal.propose": {
+      "direction": "recipe->health",
+      "request": {"type": "object", "additionalProperties": false,
+                  "required": ["op", "email", "request_id", "estimate_ref", "servings_eaten", "title"],
+                  "properties": {"op": {"const": "meal.propose"}, "email": {"$ref": "#/$defs/email"},
+                                 "request_id": {"$ref": "#/$defs/request_id"}, "estimate_ref": {"$ref": "#/$defs/ref"},
+                                 "servings_eaten": {"type": "number", "exclusiveMinimum": 0, "maximum": 20},
+                                 "title": {"$ref": "#/$defs/title"}, "url": {"$ref": "#/$defs/url"}}},
+      "response": {"type": "object", "additionalProperties": false, "required": ["ok", "proposal_id", "where"],
+                   "properties": {"ok": {"const": true}, "proposal_id": {"type": "string", "maxLength": 40},
+                                  "where": {"enum": ["slack", "web"]}, "replayed": {"type": "boolean"}}}
+    },
+    "saved_meal.propose": {
+      "direction": "recipe->health",
+      "request": {"type": "object", "additionalProperties": false,
+                  "required": ["op", "email", "request_id", "estimate_ref", "title"],
+                  "properties": {"op": {"const": "saved_meal.propose"}, "email": {"$ref": "#/$defs/email"},
+                                 "request_id": {"$ref": "#/$defs/request_id"}, "estimate_ref": {"$ref": "#/$defs/ref"},
+                                 "title": {"$ref": "#/$defs/title"}, "url": {"$ref": "#/$defs/url"}}},
+      "response": {"type": "object", "additionalProperties": false, "required": ["ok", "proposal_id", "where"],
+                   "properties": {"ok": {"const": true}, "proposal_id": {"type": "string", "maxLength": 40},
+                                  "where": {"enum": ["slack", "web"]}, "replayed": {"type": "boolean"}}}
+    },
+    "recipes.search": {
+      "direction": "health->recipe",
+      "request": {"type": "object", "additionalProperties": false, "required": ["op", "email", "request_id", "query"],
+                  "properties": {"op": {"const": "recipes.search"}, "email": {"$ref": "#/$defs/email"},
+                                 "request_id": {"$ref": "#/$defs/request_id"},
+                                 "query": {"type": "string", "maxLength": 200},
+                                 "limit": {"type": "integer", "minimum": 1, "maximum": 20}}},
+      "response": {
+        "type": "object", "additionalProperties": false, "required": ["ok", "results"],
+        "properties": {
+          "ok": {"const": true},
+          "results": {"type": "array", "maxItems": 20,
+                      "items": {"type": "object", "additionalProperties": false, "required": ["rid", "title", "url"],
+                                "properties": {"rid": {"type": "string"}, "title": {"type": "string"},
+                                               "url": {"type": "string"}, "total_min": {"type": ["integer", "null"]},
+                                               "servings": {"$ref": "#/$defs/num"},
+                                               "tags": {"type": "array", "items": {"type": "string"}},
+                                               "per_serving": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/per_serving"}]}}}}
+        }
+      }
+    }
+  }
+}
