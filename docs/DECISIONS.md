@@ -1,0 +1,73 @@
+# Decisions
+
+Owner answers from 2026-12-15 unless noted. "Spec" = `docs/SPEC.md`.
+
+## Owner answers (2026-12-15)
+| Topic | Decision |
+|---|---|
+| Users | Several people. Recipes live in **cookbooks** (shared lists) that can be shared with others. |
+| Ratings | Every person with access can rate. Members can also rate for **family members** they add (no login). Scale: Awesome / Good / Meh / Bad. |
+| Hosting | New AWS account, new Slack bot in the healthagent workspace, `recipes.claytondavis.dev`. |
+| healthagent | Integration is in v1 (see §Integration). |
+| Social video | Try the link; if that fails, ask for an upload or screen recording. |
+| Discovery | Recipes come from websites (search) and Instagram, shared from the phone. |
+| Photos | Several photos in one Slack message = one recipe by default. Several single-photo recipes in one message are also supported. |
+| Source metadata | Extract creator, source, and other metadata, all searchable. |
+| Missing info | Don't guess. Flag it back for review. |
+| Categories + tags | **One concept: "Tags."** AI picks from existing ones and creates new ones only when nothing fits. People can edit and create them. |
+| Feedback | Yes: proposed variation with a diff, then accept or reject. |
+| Preferences | Ask before saving a **house preference**. Use it to *suggest* edits on other recipes; never force them. |
+| Versions | Ratings are per version. The most recent variation is main; older ones are available but not front and center. |
+| Grocery list | Lives on the recipe. No separate grocery feature. No meal planning. |
+| Public sharing | Per-recipe unlisted links. Nothing is public or searchable by default. |
+| Models / budget | Bedrock, chosen by evals. $25/month budget alarm. |
+
+## Owner answers, round 2 (2026-12-15)
+| Topic | Decision |
+|---|---|
+| Family logins | Family members may or may not have a login. Logins are **attached** to an existing person (rating history carries over). Both kinds must work. |
+| Tags / cook next | Shared per cookbook. |
+| Main version | Never goes back to an older version automatically; "make main" is manual. |
+| Multiple cookbooks | One recipe can be in several cookbooks (link, not copy). Ratings stay with the recipe. Tags are dropped and the recipe is **retagged** for each cookbook. |
+| Family rating visibility | A sharing option on each membership (`show_family_ratings`, default off). |
+| Sign-up | Open to any Google account, with per-user rate and spend limits. |
+| Account | Dedicated recipe account (id and admin profile in `.env.local`, gitignored). Repo is public; **account ids stay out of git**, and ARNs come from `${AWS::AccountId}`, SSM, or bootstrap parameters. |
+| Domains | Main domain `recipes.claytondavis.dev`. `recipe.` and `cookbook.` redirect (301) to it. Existing ACM cert covers all of them plus wildcards. DNS is external, so the owner adds the CNAMEs. |
+| Repo | `github.com/davis190/recipe-app` |
+| healthagent changes | Approved. Auth between accounts: see below. |
+
+## Owner answers, round 3 (2026-12-15)
+| Topic | Decision |
+|---|---|
+| Variations | Only the **recipe owner** (whoever imported it) creates, accepts, or pins variations, which changes main in every cookbook. Others leave feedback, which notifies the owner. Cookbook editors can still make corrections and manage that cookbook's tags. |
+| Households | One household per person in v1. |
+| Repo | Stays public. **No AWS account ids in git**: `.env.local` (gitignored) holds them locally; templates use `${AWS::AccountId}`; the other account's ids and ARNs are bootstrap parameters or SSM values. |
+
+## Integration with healthagent
+| Option | Verdict | Why |
+|---|---|---|
+| Slack bot-to-bot (recipe bot posts, healthagent reads and logs) | Rejected | Bots normally ignore bot messages. A bot post would get around healthagent's rule that only the owner confirms (later turn or button). Structure (grams, servings) is lost in chat text. Health details would leak into recipe channels. |
+| Give each app access to the other's data store | Rejected | Couples the schemas, gives too broad access across accounts, and neither app's rules (owner gate, provenance) get enforced. |
+| **Small service-to-service contract over IAM across accounts** | **Chosen** | Narrow, typed contract. healthagent keeps owning nutrition math and logging confirmations. People are matched by verified email. Easy to test with the in-memory twins. |
+
+**Transport (2026-12-15):** cross-account `lambda:InvokeFunction`. Each side's `integrations` function has a
+resource policy allowing exactly one caller role ARN from the other account. Rejected: API Gateway with IAM auth.
+healthagent uses an HTTP API, which has no resource policies, so it would need AssumeRole into the target
+account plus SigV4 signing, with no extra benefit. Also rejected: shared API keys (a secret to rotate, weaker
+than IAM). Each person has to opt in on the healthagent side, and every write is a pending proposal confirmed
+there.
+
+## Aligned with healthagent
+SAM + CodePipeline, Python 3.13 + Strands on AgentCore (direct code zip), SSM secrets, DynamoDB + in-memory twin,
+SQS FIFO per thread, Cognito + Google with a PKCE SPA on S3/CloudFront, evals harness (`python -m evals.run
+--suite …`) as the deploy gate, model ids only in `config/models.yaml`, no VPC/NAT, idle cost near zero.
+
+## New in this app (proposed)
+| Choice | Why |
+|---|---|
+| Step Functions Standard for imports | Multi-step and async (Transcribe callback), retries per step, $0 idle. |
+| Container-image Lambda for media (yt-dlp + ffmpeg) | Binaries are too large for a zip layer. |
+| S3 Vectors for semantic search | Serverless, pay per use. OpenSearch Serverless has a large monthly minimum. |
+| Pillow PNG for the Slack table | Slack can't render the table. A headless browser is heavy. |
+| Provenance on every field (`stated` / `derived` / `inferred` + evidence / `missing`) | Makes "don't hallucinate" checkable by code and evals. |
+| Corrections edit in place; feedback creates versions | Fixing an extraction typo shouldn't split the ratings. |
