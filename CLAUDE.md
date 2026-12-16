@@ -17,15 +17,18 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
     `ids.py`, `errors.py` (DomainError → HTTP status), `recipes.py` (recipes in several cookbooks, versions,
     corrections), `schema.py` (extraction JSON schema + `normalize`: grounding, provenance, derived values, review
     list), `table.py` (tabular layout from the step graph), `units.py` (all unit math), `render.py` (display view)
-  - `imports.py` (import jobs: source → extract → normalize → save), `ingest/` (`fetch.py` SSRF-safe fetch,
-    `html.py` JSON-LD + readable text), `llm.py` (Claude on Bedrock, structured output, fallbacks; `FAKE` in tests),
+  - `imports.py` (import jobs: Source → extract → normalize → save + keep media), `ingest/` (`fetch.py`
+    SSRF-safe fetch, `html.py` JSON-LD + readable text, `media.py` uploads + type checks, `pdf.py`, `video.py`
+    ffmpeg stills, `transcribe.py`, `social.py` yt-dlp), `blobs.py` (S3 + in-memory twin), `llm.py` (Claude on Bedrock, structured output, fallbacks; `FAKE` in tests),
     `usage.py` (daily limits), `config/models.json` (the only place model ids live), `prompts/extract.md`
-  - `handlers/` — Lambda entry points: `web_api` (routes listed in its docstring), `cognito_google` (custom
+  - `handlers/` — Lambda entry points: `web_api` (routes listed in its docstring), `import_worker` (runs import
+    jobs; ffmpeg layer, 15 min), `cognito_google` (custom
     resource: Google IdP from SSM), `site_deployer` (custom resource: publish the SPA zip)
   - `db.py` — DynamoDB + identical in-memory twin (`put_new`, `put_if_revision`, `update_if` are the only
     concurrency primitives); `settings.py` — env vars
 - `web/` — React + Vite + TS SPA; Cognito hosted login with PKCE (`src/lib/auth.ts`), API at same-origin `/api`
-- `infra/` — `template.yaml` (SAM app), `pipeline.yaml` (bootstrap once), `buildspec.yml`
+- `infra/` — `template.yaml` (SAM app), `pipeline.yaml` (bootstrap once), `buildspec.yml`, `build_layer.sh`
+  (Python deps), `build_ffmpeg_layer.sh` (pinned static ffmpeg)
 - `tests/` — pytest, no AWS
 
 ## Workflow

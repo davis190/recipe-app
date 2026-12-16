@@ -1,3 +1,6 @@
 # Lambda deps layer (arm64, Python 3.13). Pinned; bump deliberately.
 # boto3/botocore come from the Lambda runtime (removed from the layer by build_layer.sh).
 anthropic[bedrock]==2.21.0
+pypdf==7.4.0
+pillow==13.0.0
+yt-dlp==2026.12.12  # platforms change often: bump when social imports start failing

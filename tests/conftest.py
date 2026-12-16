@@ -9,11 +9,13 @@ for k in ("DATA_TABLE", "EVENTS_TABLE", "DATA_BUCKET"):
 
 @pytest.fixture(autouse=True)
 def fresh_db():
-    from recipeagent import db
+    from recipeagent import blobs, db
 
     db.reset_memory()
+    blobs.reset_memory()
     yield
     db.reset_memory()
+    blobs.reset_memory()
 
 
 @pytest.fixture

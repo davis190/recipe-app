@@ -81,8 +81,9 @@ def test_input_validation(sign_in):
     cb = my_cookbook(a)
     with pytest.raises(Invalid):
         imports.start(a, cb)
-    with pytest.raises(Invalid, match="Instagram"):
-        imports.start(a, cb, url="https://www.instagram.com/p/abc/")
+    assert imports.start(a, cb, url="https://www.instagram.com/p/abc/")["job"]["kind"] == "social"
+    with pytest.raises(Invalid):
+        imports.start(a, cb, url="https://example.test/x", text="both")
     with pytest.raises(Invalid, match="too much"):
         imports.start(a, cb, text="x" * 60_000)
 

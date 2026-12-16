@@ -89,3 +89,17 @@ SQS FIFO per thread, Cognito + Google with a PKCE SPA on S3/CloudFront, evals ha
 | Spend & limits | 30 imports/person/day; $1/person/day and $5/day overall model spend (events table counters) | Open sign-up (SPEC §10) |
 | Recipe images | The page's own image URL (https only), loaded with `no-referrer` | Phase 3 stores media in S3 |
 | Alerts | Budget/alarm notifications post to Slack once the bot exists (phase 4); until then SNS has no subscriber | Owner, 2026-12-16 |
+
+## Phase 3 (2026-12-16)
+| Topic | Decision | Why |
+|---|---|---|
+| Upload path | Browser → presigned S3 POST (`uploads/<pid>/…`, exact content type, size-capped) → `POST /imports {uploads}`. The worker re-checks ownership (key prefix) and real type (magic bytes) | Large files never pass through API Gateway; nobody can import someone else's upload |
+| Batches | Up to 10 photos (one recipe unless they're clearly separate), or one PDF, or one video | Matches the Slack rule (SPEC §3.1) |
+| PDFs | Claude reads the PDF itself; the text layer (pypdf) is only for grounding. Max 30 pages / 15 MB | A website printed to PDF interleaves columns in its text layer; the model handles the layout, code still checks the result against the real text |
+| Photos & scans | Grounded against the model's own `transcript` field; the recipe is marked `read_from` and the page says to double-check amounts against the original (kept and shown) | There's no independent text to check against; being honest about it beats pretending |
+| Video | ffmpeg stills (≤ 16, evenly spaced) for on-screen text + Amazon Transcribe for speech + the caption; ≤ 10 minutes | Recipe reels put amounts on screen and in captions more often than in speech |
+| No Step Functions (spec §6 said Step Functions) | One import-worker Lambda (15 min, 2 GB, ffmpeg layer) polls Transcribe | Transcribe finishes short clips in well under a minute; one function is simpler to run and test. Revisit if videos get long |
+| ffmpeg | Static arm64 build 6.0.1 (GPLv3), downloaded at build time and pinned by sha256 | No container image / ECR needed |
+| Social links | yt-dlp (pinned; bump when platforms change). Blocked or login-walled → use the caption if it has the recipe, else ask for an upload or screen recording | Platforms often refuse cloud IPs (SPEC §6) |
+| Media retention | `media/<rid>/` kept with the recipe and deleted with it; `uploads/` and `transcripts/` expire after 3 days | SPEC §6 |
+| Stated metric values | Shown exactly as the source states them ("106 g"); only converted values round to 5 g/ml | A live import showed "106 g" displayed as "105 g" |

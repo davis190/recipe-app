@@ -87,6 +87,7 @@ EXTRACTION = _obj({
         "questions": {"type": "array", "items": {"type": "string"}},
     })},
     "no_recipe_reason": _nullable("string"),
+    "transcript": {"type": "string"},
 })
 
 

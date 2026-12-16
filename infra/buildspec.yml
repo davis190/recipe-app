@@ -35,6 +35,7 @@ phases:
         "SiteCodeKey": os.environ["SITE_KEY"], "GoogleConfigured": os.environ["GOOGLE"],
         "AlertEmail": os.environ.get("ALERT_EMAIL", "")}}))' > params.json
       - bash infra/build_layer.sh
+      - bash infra/build_ffmpeg_layer.sh
       - sam build --template-file infra/template.yaml --build-dir .aws-sam/build
       - >
         sam package --template-file .aws-sam/build/template.yaml

@@ -19,11 +19,13 @@ export interface CookbookDetail {
 }
 
 export interface SourceMeta {
-  kind?: "url" | "text"; url?: string; platform?: string; site?: string | null; page_title?: string | null;
+  kind?: "url" | "text" | "photo" | "pdf" | "video" | "social"; url?: string; platform?: string; site?: string | null; page_title?: string | null;
+  posted_at?: string | null; duration_s?: number; pages?: number;
   image?: string | null; creator?: { name: string | null; handle: string | null }; imported_at?: string;
 }
 export interface RecipeSummary { rid: string; title: string; image?: string | null; source: SourceMeta; total_min?: number | null }
-export interface ImportJob { id: string; status: "queued" | "running" | "done" | "failed"; error?: string | null;
+export interface UploadSlot { key: string; name: string; url: string; fields: Record<string, string> }
+export interface ImportJob { id: string; status: "queued" | "running" | "done" | "failed"; error?: string | null; stage?: string | null; kind?: string;
   recipes?: { rid: string; title: string; review: number }[] | null }
 export type ImportStart = { status: "queued"; job: ImportJob } | { status: "duplicate"; existing: RecipeSummary[] };
 
@@ -38,10 +40,12 @@ export interface RecipeView {
   times: Record<"prep" | "cook" | "total", { text: string | null; prov: string }>;
   equipment: string[]; ingredients: ViewIngredient[]; steps: ViewStep[]; instructions: string[]; notes: string[];
   review: ReviewItem[]; table: TableLayout; scale: number; system: "both" | "us" | "metric";
+  read_from?: "photo" | "pdf" | "video" | "social" | null;
 }
 export interface RecipeResponse {
   rid: string;
-  meta: { title: string; owner: string; main: number; versions: number; source: SourceMeta; image?: string | null; created_at: string };
+  meta: { title: string; owner: string; main: number; versions: number; source: SourceMeta; image?: string | null; created_at: string;
+    media: { type: string; url: string }[] };
   version: { n: number; kind: string; revision: number };
   role: Role; is_owner: boolean; cookbooks: { cbid: string; name: string; role: Role }[];
   view: RecipeView;

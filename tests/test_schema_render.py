@@ -89,3 +89,10 @@ def test_prep_steps_are_dropped_from_inputs_and_units_display_canonically():
     d = doc(draft)
     assert d["steps"][-1]["inputs"] == ["s4"] and d["table_issues"] == []
     assert render.view(d)["ingredients"][2]["amount"] == "1/4 tsp (2.5 ml)"
+
+
+def test_stated_metric_values_are_never_rounded():
+    ing = {"qty": 1.25, "unit": "cup", "item": "cocoa", "amount": "stated", "metric": {"qty": 106, "unit": "g", "prov": "stated"}}
+    assert render.amount(ing) == "1 1/4 cups (106 g)"
+    assert render.amount({**ing, "metric": {"qty": 106, "unit": "g", "prov": "derived"}}) == "1 1/4 cups (105 g)"
+    assert render.amount({"qty": 447, "unit": "g", "amount": "stated"}, system="metric") == "447 g"

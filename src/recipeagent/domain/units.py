@@ -105,10 +105,14 @@ def _fmt_small(x: float) -> str:
     return f"{x:.2g}"
 
 
-def fmt_metric(x: float, unit_key: str) -> str:
+def fmt_metric(x: float, unit_key: str, *, exact: bool = False) -> str:
+    """Metric amount. Converted values round to kitchen-friendly steps; `exact` (a value the source states)
+    only drops float noise, so "106 g" in the source never shows as "105 g"."""
     if unit_key in ("g", "ml"):
         if x >= 1000:
             return f"{x / 1000:.2f}".rstrip("0").rstrip(".") + (" kg" if unit_key == "g" else " L")
+        if exact:
+            return f"{round(x, 1):g} {unit_key}"
         if x >= 100:
             return f"{round(x / 5) * 5:.0f} {unit_key}"
         if x >= 10:

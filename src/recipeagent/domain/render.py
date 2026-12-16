@@ -24,8 +24,8 @@ def _original(lo: float, hi: float | None, raw_unit: str | None) -> str:
         key = "g" if u.dim == "mass" else "ml"
         mult = 1000 if u.key in ("kg", "l") else 1
         if hi and hi != lo:
-            return f"{_num(lo * mult, True)}–{units.fmt_metric(hi * mult, key)}"
-        return units.fmt_metric(lo * mult, key)
+            return f"{_num(lo * mult, True)}–{units.fmt_metric(hi * mult, key, exact=True)}"
+        return units.fmt_metric(lo * mult, key, exact=True)
     num = f"{_num(lo, False)}–{_num(hi, False)}" if hi and hi != lo else _num(lo, False)
     if not raw_unit:
         return num
@@ -47,7 +47,8 @@ def amount(ing: dict, scale: float = 1.0, system: str = "both") -> str:
         us = _us_from_metric(lo, u)
         return {"metric": original, "us": us}.get(system, f"{original} ({us})")
     metric = ing.get("metric")
-    m = units.fmt_metric(metric["qty"] * scale, metric["unit"]) if metric else None
+    m = units.fmt_metric(metric["qty"] * scale, metric["unit"],
+                         exact=metric["prov"] == "stated" and scale == 1) if metric else None
     if system == "us" or not m:
         return original
     return m if system == "metric" else f"{original} ({m})"
@@ -92,4 +93,5 @@ def view(doc: dict, *, scale: float = 1.0, system: str = "both") -> dict:
             "times": times, "equipment": [e["name"] for e in doc.get("equipment") or []],
             "ingredients": ings, "steps": steps, "instructions": doc.get("instructions") or [],
             "notes": doc.get("notes") or [], "review": doc.get("review") or [], "table": table.layout(doc),
+            "read_from": doc.get("read_from"),
             "scale": scale, "system": system}

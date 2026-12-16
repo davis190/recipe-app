@@ -65,6 +65,7 @@ Globals:
         SSM_PREFIX: !Ref SsmPrefix
         DATA_TABLE: !Ref DataTable
         EVENTS_TABLE: !Ref EventsTable
+        DATA_BUCKET: !Ref DataBucket
         SITE_URL: !Sub https://${SiteDomain}
 
 Resources:
@@ -77,7 +78,58 @@ Resources:
       CompatibleArchitectures: [arm64]
       RetentionPolicy: Delete
 
+  FfmpegLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub recipeagent-${Stage}-ffmpeg
+      Description: ffmpeg 6.0.1 static arm64 (GPLv3) — infra/build_ffmpeg_layer.sh
+      ContentUri: ../.build/ffmpeg
+      CompatibleRuntimes: [python3.13]
+      CompatibleArchitectures: [arm64]
+      RetentionPolicy: Delete
+
   # ── storage ────────────────────────────────────────────────────────────────
+  # uploads/ (browser → presigned POST), media/<rid>/ (kept with the recipe), transcripts/ (Transcribe output)
+  DataBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 } }]
+      LifecycleConfiguration:
+        Rules:
+          - { Id: expire-uploads, Status: Enabled, Prefix: uploads/, ExpirationInDays: 3 }
+          - { Id: expire-transcripts, Status: Enabled, Prefix: transcripts/, ExpirationInDays: 3 }
+          - { Id: abort-multipart, Status: Enabled, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 } }
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: [!Sub "https://${SiteDomain}", "http://localhost:5173"]
+            AllowedMethods: [POST]
+            AllowedHeaders: ["*"]
+            MaxAge: 3000
+
+  DataBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DataBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TLSOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt DataBucket.Arn, !Sub "${DataBucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+
   # Canonical records (people, households, cookbooks, recipes…). No TTL. AWS-owned encryption: recipe data
   # isn't health data, so no customer-managed key (see DECISIONS).
   DataTable:
@@ -264,11 +316,45 @@ Resources:
       FunctionName: !Sub recipeagent-${Stage}-web-api
       Handler: recipeagent.handlers.web_api.handler
       MemorySize: 1024
-      Timeout: 300            # HTTP requests are cut at 30 s by API Gateway; async import jobs use the rest
+      Timeout: 30
       LoggingConfig: { LogGroup: !Ref WebApiLogs }
+      Environment:
+        Variables:
+          IMPORT_WORKER: !Ref ImportWorkerFunction
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref DataTable }
         - DynamoDBCrudPolicy: { TableName: !Ref EventsTable }
+        - Statement:
+            - Sid: Media        # presigned upload POSTs (uploads/) and GETs (media/); verify uploads; delete media
+              Effect: Allow
+              Action: [s3:PutObject, s3:GetObject, s3:DeleteObject]
+              Resource: !Sub "${DataBucket.Arn}/*"
+            - Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt DataBucket.Arn
+            - Sid: StartImports
+              Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt ImportWorkerFunction.Arn
+      Events:
+        Api:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WebApi, Path: "/api/{proxy+}", Method: ANY }
+
+  ImportWorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub recipeagent-${Stage}-import-worker
+      Handler: recipeagent.handlers.import_worker.handler
+      MemorySize: 2048
+      Timeout: 900
+      EphemeralStorage: { Size: 4096 }
+      Layers: [!Ref DepsLayer, !Ref FfmpegLayer]
+      LoggingConfig: { LogGroup: !Ref ImportWorkerLogs }
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref DataTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref EventsTable }
+        - S3CrudPolicy: { BucketName: !Ref DataBucket }
         - Statement:
             - Sid: Claude      # model ids live in config/models.json; Anthropic models only
               Effect: Allow
@@ -280,14 +366,29 @@ Resources:
               Effect: Allow
               Action: bedrock-mantle:CreateInference
               Resource: "*"
-            - Sid: AsyncImports  # async self-invocation for import jobs
+            - Sid: Transcribe
               Effect: Allow
-              Action: lambda:InvokeFunction
-              Resource: !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:recipeagent-${Stage}-web-api
-      Events:
-        Api:
-          Type: HttpApi
-          Properties: { ApiId: !Ref WebApi, Path: "/api/{proxy+}", Method: ANY }
+              Action: [transcribe:StartTranscriptionJob, transcribe:GetTranscriptionJob]
+              Resource: "*"
+      EventInvokeConfig:
+        MaximumRetryAttempts: 1
+        MaximumEventAgeInSeconds: 3600
+
+  ImportWorkerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub recipeagent-${Stage}-import-worker-errors
+      AlarmDescription: Import worker Lambda errors (crashes/timeouts; user-facing failures are recorded on jobs)
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref ImportWorkerFunction }]
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 2
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OpsTopic]
 
   # ── site: S3 + CloudFront (OAC), alias domains redirect to SiteDomain ────
   SiteBucket:
@@ -361,7 +462,7 @@ Resources:
         SecurityHeadersConfig:
           ContentSecurityPolicy:
             Override: true
-            ContentSecurityPolicy: !Sub "default-src 'self'; connect-src 'self' https://${AuthDomainPrefix}.auth.${AWS::Region}.amazoncognito.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://${AuthDomainPrefix}.auth.${AWS::Region}.amazoncognito.com"
+            ContentSecurityPolicy: !Sub "default-src 'self'; connect-src 'self' https://${AuthDomainPrefix}.auth.${AWS::Region}.amazoncognito.com https://${DataBucket}.s3.amazonaws.com https://${DataBucket}.s3.${AWS::Region}.amazonaws.com; img-src 'self' data: blob: https:; media-src 'self' blob: https://${DataBucket}.s3.amazonaws.com; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://${AuthDomainPrefix}.auth.${AWS::Region}.amazoncognito.com"
           ContentTypeOptions: { Override: true }
           FrameOptions: { FrameOption: DENY, Override: true }
           ReferrerPolicy: { ReferrerPolicy: strict-origin-when-cross-origin, Override: true }
@@ -443,6 +544,9 @@ Resources:
   WebApiLogs:
     Type: AWS::Logs::LogGroup
     Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/web-api", RetentionInDays: 30 }
+  ImportWorkerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/import-worker", RetentionInDays: 30 }
   SiteDeployerLogs:
     Type: AWS::Logs::LogGroup
     Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/site-deployer", RetentionInDays: 14 }

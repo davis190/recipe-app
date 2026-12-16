@@ -5,6 +5,8 @@ import { api } from "../lib/api";
 import type { CookbookSummary, RecipeResponse, ReviewItem } from "../lib/types";
 
 const SCALES = [0.5, 1, 2, 3];
+const SOURCE_LABEL: Record<string, string> = { text: "Pasted text", photo: "From photos", pdf: "From a PDF", video: "From a video", url: "Web", social: "Social" };
+const READ_FROM: Record<string, string> = { photo: "photos", pdf: "a scanned PDF", video: "a video", social: "a video" };
 const fmtScale = (s: number) => (s === 0.5 ? "½×" : `${s}×`);
 
 function ReviewRow({ item, index, onFix }: { item: ReviewItem; index: number; onFix: (body: object) => Promise<void> }) {
@@ -96,7 +98,8 @@ export default function Recipe() {
           <h1>{v.title}</h1>
           <p className="muted small">
             {creator && <>By {creator} · </>}
-            {src.url ? <a href={src.url} target="_blank" rel="noreferrer noopener">{src.site || "Source"}</a> : "Pasted text"}
+            {src.url ? <a href={src.url} target="_blank" rel="noreferrer noopener">{src.site || "Source"}</a> : SOURCE_LABEL[src.kind || "text"]}
+            {src.posted_at && <> · {src.posted_at}</>}
           </p>
           {v.summary && <p>{v.summary}</p>}
           <dl className="facts">
@@ -106,6 +109,10 @@ export default function Recipe() {
           </dl>
         </div>
       </header>
+
+      {v.read_from && (
+        <p className="readfrom small">Read from {READ_FROM[v.read_from]} — double-check amounts against the original below.</p>
+      )}
 
       {v.review.length > 0 && (
         <section className="card review" aria-live="polite">
@@ -154,6 +161,21 @@ export default function Recipe() {
       {v.table.issues.length > 0 && shown === "list" && <p className="muted small">The table view isn't available for this recipe yet.</p>}
 
       {v.notes.length > 0 && <section className="card"><h2>Notes</h2><ul>{v.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></section>}
+
+      {data.meta.media.length > 0 && (
+        <section className="card">
+          <h2>Original</h2>
+          <div className="media">
+            {data.meta.media.map((m, i) => m.type.startsWith("image/") ? (
+              <a key={i} href={m.url} target="_blank" rel="noreferrer noopener"><img src={m.url} alt={`Original photo ${i + 1}`} loading="lazy" /></a>
+            ) : m.type.startsWith("video/") ? (
+              <video key={i} src={m.url} controls preload="metadata" playsInline />
+            ) : (
+              <a key={i} href={m.url} target="_blank" rel="noreferrer noopener">Open the original PDF</a>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="card">
         <h2>In cookbooks</h2>

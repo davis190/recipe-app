@@ -15,7 +15,8 @@ Routes (all under /api):
   POST   /household/members/{pid}/login {email}     DELETE /household/members/{pid}/login
   POST   /household/invites/{pid}/accept       POST /household/invites/{pid}/decline
   GET    /cookbooks/{cb}/recipes
-  POST   /imports {cbid, url | text, force?}   GET /imports/{job}       (the import runs asynchronously)
+  POST   /uploads {files: [{name, type, size}]}  → presigned S3 POSTs (photos ≤ 10, or one PDF, or one video)
+  POST   /imports {cbid, url | text | uploads, force?}   GET /imports/{job}   (runs in the import worker)
   GET    /recipes/{rid}?scale=&units=          view at a scale and unit system (both | us | metric)
   PATCH  /recipes/{rid} {field, id?, value, revision}   correction (edit in place)
   POST   /recipes/{rid}/cookbooks {cbid}       DELETE /recipes/{rid}/cookbooks/{cb}     DELETE /recipes/{rid}
@@ -175,14 +176,18 @@ def cb_recipes(p, _e, m):
 
 def import_start(p, e, _m):
     b = _body(e)
-    out = imports.start(p, b.get("cbid"), url=b.get("url"), text=b.get("text"), force=bool(b.get("force")))
+    uploads = b.get("uploads")
+    if uploads is not None and not isinstance(uploads, list):
+        raise Invalid("uploads must be a list.")
+    out = imports.start(p, b.get("cbid"), url=b.get("url"), text=b.get("text"), uploads=uploads,
+                        force=bool(b.get("force")))
     if out["status"] == "queued":
         _dispatch(out["job"]["id"])
     return out
 
 
 def _dispatch(job_id: str) -> None:
-    """Run the import in a second invocation of this function (async), or inline locally/in tests."""
+    """Run the import in the import worker (async), or inline locally/in tests."""
     s = get_settings()
     if not s.is_aws:
         imports.run(job_id)
@@ -191,8 +196,17 @@ def _dispatch(job_id: str) -> None:
 
     import boto3
 
-    boto3.client("lambda").invoke(FunctionName=os.environ["AWS_LAMBDA_FUNCTION_NAME"], InvocationType="Event",
+    boto3.client("lambda").invoke(FunctionName=os.environ["IMPORT_WORKER"], InvocationType="Event",
                                   Payload=json.dumps({"import_job": job_id}).encode())
+
+
+def uploads_create(p, e, _m):
+    from recipeagent.ingest import media
+
+    files = _body(e).get("files")
+    if not isinstance(files, list):
+        raise Invalid("files must be a list.")
+    return {"uploads": media.presign(p["pid"], files)}
 
 
 def import_get(p, _e, m):
@@ -259,6 +273,7 @@ ROUTES = [
     ("POST", rf"/api/household/invites/{_ID}/accept", hh_accept),
     ("POST", rf"/api/household/invites/{_ID}/decline", hh_decline),
     ("GET", rf"/api/cookbooks/{_ID}/recipes", cb_recipes),
+    ("POST", r"/api/uploads", uploads_create),
     ("POST", r"/api/imports", import_start),
     ("GET", rf"/api/imports/{_ID}", import_get),
     ("GET", rf"/api/recipes/{_ID}", recipe_get),
@@ -277,8 +292,6 @@ def route(method: str, path: str):
 
 
 def handler(event, _context):
-    if "import_job" in event:                       # async self-invocation from import_start
-        return imports.run(event["import_job"])
     t0 = time.time()
     method = ((event.get("requestContext") or {}).get("http") or {}).get("method", "GET")
     path = event.get("rawPath") or ""

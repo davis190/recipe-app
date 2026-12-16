@@ -19,7 +19,7 @@ from __future__ import annotations
 import hashlib
 from urllib.parse import urlsplit, urlunsplit
 
-from recipeagent import db
+from recipeagent import blobs, db
 from recipeagent.domain import access, cookbooks, ids, schema, table
 from recipeagent.domain.errors import Conflict, Forbidden, Invalid, NotFound
 
@@ -70,9 +70,27 @@ def find_by_source(actor: dict, url: str) -> list[dict]:
     return out
 
 
+def image_url(row: dict) -> str | None:
+    """A recipe's picture: its stored cover (signed URL) or the source page's own image."""
+    return blobs.url(row.get("image_key")) or row.get("image")
+
+
 def summary(m: dict) -> dict:
-    return {"rid": m["rid"], "title": m["title"], "image": m.get("image"), "source": m.get("source") or {},
+    return {"rid": m["rid"], "title": m["title"], "image": image_url(m), "source": m.get("source") or {},
             "total_min": m.get("total_min")}
+
+
+def attach_media(rid: str, keys: list[dict], cover: str | None) -> None:
+    """Record the source media kept with a recipe (media/<rid>/…) and its cover image."""
+    t = db.data()
+    m = t.get(f"RECIPE#{rid}", "META")
+    m["media"] = keys
+    if cover:
+        m["image_key"] = cover
+    t.put(m)
+    for cbid in cookbooks_of(rid):
+        if e := t.get(f"CB#{cbid}", f"ENTRY#{rid}"):
+            t.put({**e, "image_key": cover or e.get("image_key")})
 
 
 def create(actor: dict, cbid: str, doc: dict, source: dict) -> dict:
@@ -104,7 +122,7 @@ def list_in(actor: dict, cbid: str) -> list[dict]:
     cookbooks.require(actor, cbid, "viewer")
     rows = db.data().query(f"CB#{cbid}", "ENTRY#")
     rows.sort(key=lambda r: r.get("at", ""), reverse=True)
-    return [{"rid": r["rid"], "title": r["title"], "image": r.get("image"), "source": r.get("source") or {},
+    return [{"rid": r["rid"], "title": r["title"], "image": image_url(r), "source": r.get("source") or {},
              "total_min": r.get("total_min")} for r in rows]
 
 
@@ -120,8 +138,10 @@ def get(actor: dict, rid: str) -> dict:
     v = version(rid, m["main"])
     mine = {c["cbid"]: c for c in cookbooks.list_for(actor["pid"])}
     in_cbs = [{"cbid": c, "name": mine[c]["name"], "role": mine[c]["role"]} for c in cookbooks_of(rid) if c in mine]
-    return {"rid": rid, "meta": {k: m.get(k) for k in ("title", "owner", "main", "versions", "source", "image",
-                                                        "created_at")},
+    meta = {k: m.get(k) for k in ("title", "owner", "main", "versions", "source", "created_at")}
+    meta["image"] = image_url(m)
+    meta["media"] = [{"type": x["type"], "url": blobs.url(x["key"])} for x in m.get("media") or []]
+    return {"rid": rid, "meta": meta,
             "doc": v["doc"], "version": {"n": v["n"], "kind": v["kind"], "revision": v["revision"]},
             "role": role, "is_owner": m["owner"] == actor["pid"], "cookbooks": in_cbs}
 
@@ -168,6 +188,7 @@ def _tombstone(rid: str) -> None:
         if (m.get("source") or {}).get("url"):
             t.delete(f"SRC#{source_key(m['source']['url'])}", f"RECIPE#{rid}")
         t.put({**m, "deleted": True, "deleted_at": ids.now()})
+        blobs.delete_prefix(f"media/{rid}/")
 
 
 def remove_cookbook_entries(cbid: str) -> None:
