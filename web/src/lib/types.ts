@@ -41,7 +41,7 @@ export type ImportStart = { status: "queued"; job: ImportJob } | { status: "dupl
 export interface Cell { kind: "ingredient" | "step" | "filler"; id: string | null; row: number; rowspan: number; col: number; colspan: number }
 export interface TableLayout { prep: string[]; rows: string[]; ncols: number; cells: Cell[]; prefer: "table" | "list"; issues: string[] }
 export interface ViewIngredient { id: string; amount: string; item: string; note?: string | null; group?: string | null; text: string; prov?: string; estimated: boolean }
-export interface ViewStep { id: string; kind: "prep" | "step"; action: string; detail: string; temp: string | null; time: string | null }
+export interface ViewStep { id: string; kind: "prep" | "step"; action: string; detail: string; inputs: string[]; temp: string | null; time: string | null }
 export interface ReviewItem { field: string; reason: string }
 export interface RecipeView {
   title: string; summary?: string | null;
@@ -72,3 +72,7 @@ export interface Proposal { propid: string; base: number; fbid?: string | null; 
 export interface Preference { prefid: string; statement: string; items: string[]; pid: string | null; who: string }
 export interface HouseConflict extends Preference { ingredients: string[] }
 export interface InboxItem { rid: string; title: string; fbid: string; text: string; at: string; by: string; status: string; seen: boolean }
+export interface GroceryItem { key: string; amount: string; item: string; note?: string | null }
+export interface Grocery { groups: { aisle: string; label: string; items: GroceryItem[] }[]; checked: string[]; text: string }
+export interface ShareLink { token: string; n: number | null; at: string; path: string; yours?: boolean }
+export interface PublicRecipe { title: string; image?: string | null; source: SourceMeta; view: RecipeView }

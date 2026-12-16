@@ -9,6 +9,9 @@ import Cookbooks from "./pages/Cookbooks";
 import Household from "./pages/Household";
 import Inbox from "./pages/Inbox";
 import Recipe from "./pages/Recipe";
+import RecipeCook from "./pages/RecipeCook";
+import Shared from "./pages/Shared";
+import ShareTarget from "./pages/ShareTarget";
 import Search from "./pages/Search";
 import SignIn from "./pages/SignIn";
 
@@ -33,7 +36,12 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-const authed = (el: React.ReactNode) => (isLoggedIn() ? <Shell>{el}</Shell> : <Navigate to="/signin" replace />);
+function Authed({ children, bare = false }: { children: React.ReactNode; bare?: boolean }) {
+  const { pathname, search } = useLocation();
+  if (!isLoggedIn()) return <Navigate to={`/signin?next=${encodeURIComponent(pathname + search)}`} replace />;
+  return bare ? <>{children}</> : <Shell>{children}</Shell>;
+}
+const authed = (el: React.ReactNode) => <Authed>{el}</Authed>;
 
 export default function App() {
   return (
@@ -46,6 +54,10 @@ export default function App() {
       <Route path="/search" element={authed(<Search />)} />
       <Route path="/feedback" element={authed(<Inbox />)} />
       <Route path="/recipes/:rid" element={authed(<Recipe />)} />
+      <Route path="/recipes/:rid/cook" element={<Authed bare><RecipeCook /></Authed>} />
+      <Route path="/share" element={authed(<ShareTarget />)} />
+      <Route path="/s/:token" element={<Shared />} />
+      <Route path="/s/:token/cook" element={<Shared cook />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

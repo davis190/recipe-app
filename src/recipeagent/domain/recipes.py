@@ -26,7 +26,7 @@ from recipeagent.domain import access, cookbooks, dedupe, ids, schema, table
 from recipeagent.domain.errors import Conflict, Forbidden, Invalid, NotFound
 
 CORRECTABLE = {"title", "servings", "times.prep", "times.cook", "times.total", "ingredient.qty",
-               "ingredient.item", "ingredient.unit", "ingredient.note", "review.dismiss"}
+               "ingredient.item", "ingredient.unit", "ingredient.note", "ingredient.aisle", "review.dismiss"}
 
 
 def _meta(rid: str) -> dict | None:
@@ -333,6 +333,11 @@ def _apply(doc: dict, field: str, target, value):
         raise NotFound("Ingredient not found.")
     key = field.split(".")[1]
     old = ing.get(key)
+    if key == "aisle":                                 # grocery grouping: not part of the source's text
+        if value not in schema.AISLES:
+            raise Invalid("Pick one of the store sections.")
+        ing["aisle"] = value
+        return old
     if key == "qty":
         ing["qty"], ing["qty_max"], ing["amount"] = _num(value, "Amount"), None, "stated"
     elif key == "unit":

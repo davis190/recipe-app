@@ -77,6 +77,9 @@ def card(rid: str, meta: dict, view: dict, table_file_id: str | None, *, cbid: s
         {"type": "button", "text": {"type": "plain_text", "text": "Rate"}, "action_id": "rate", "value": rid},
         {"type": "button", "text": {"type": "plain_text", "text": "Feedback"}, "action_id": "feedback_hint",
          "value": rid},
+        {"type": "button", "text": {"type": "plain_text", "text": "Grocery list"}, "action_id": "grocery", "value": rid},
+        {"type": "button", "text": {"type": "plain_text", "text": "Share link"}, "action_id": "share_link",
+         "value": rid},
     ]
     if cbid:
         elements.append({"type": "button", "text": {"type": "plain_text", "text": "Cook next"},
@@ -204,3 +207,15 @@ def feedback_dm(rid: str, title: str, who: str, text: str, fbid: str) -> list[di
                  "action_id": "draft_variation", "value": json.dumps({"rid": rid, "fbid": fbid})},
                 {"type": "button", "text": {"type": "plain_text", "text": "Open recipe"}, "action_id": "open_recipe",
                  "url": recipe_url(rid)}]}]
+
+
+def grocery_list(rid: str, title: str, groups: list[dict]) -> list[dict]:
+    """The grocery list as a checklist in the thread (check-offs live on the web page)."""
+    lines = [f"*Grocery list — {esc(title)}*"]
+    for g in groups:
+        lines.append(f"\n_{esc(g['label'])}_")
+        lines += [f"☐ {esc(' '.join(x for x in (i['amount'], i['item']) if x))}" for i in g["items"]]
+    out = [{"type": "section", "text": {"type": "mrkdwn", "text": part}} for part in chunks("\n".join(lines))]
+    out.append({"type": "context", "elements": [{"type": "mrkdwn", "text":
+                f"<{recipe_url(rid)}?grocery=1|Check items off on the web>"}]})
+    return out

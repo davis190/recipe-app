@@ -344,6 +344,9 @@ Resources:
         Api:
           Type: HttpApi
           Properties: { ApiId: !Ref WebApi, Path: "/api/{proxy+}", Method: ANY }
+        Public:               # public share links (/s/<token>): no sign-in, nothing personal (domain/shares.py)
+          Type: HttpApi
+          Properties: { ApiId: !Ref WebApi, Path: "/api/public/{proxy+}", Method: GET, Auth: { Authorizer: NONE } }
 
   ImportWorkerFunction:
     Type: AWS::Serverless::Function
@@ -583,6 +586,23 @@ Resources:
           ReferrerPolicy: { ReferrerPolicy: strict-origin-when-cross-origin, Override: true }
           StrictTransportSecurity: { AccessControlMaxAgeSec: 63072000, IncludeSubdomains: true, Override: true }
 
+  SiteHeadersNoIndex:      # shared recipe pages: same headers + keep them out of search engines
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub recipeagent-${Stage}-site-headers-noindex
+        CustomHeadersConfig:
+          Items:
+            - { Header: X-Robots-Tag, Value: "noindex, nofollow", Override: true }
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            Override: true
+            ContentSecurityPolicy: !Sub "default-src 'self'; connect-src 'self' https://${AuthDomainPrefix}.auth.${AWS::Region}.amazoncognito.com https://${DataBucket}.s3.amazonaws.com https://${DataBucket}.s3.${AWS::Region}.amazonaws.com; img-src 'self' data: blob: https:; media-src 'self' blob: https://${DataBucket}.s3.amazonaws.com; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://${AuthDomainPrefix}.auth.${AWS::Region}.amazoncognito.com"
+          ContentTypeOptions: { Override: true }
+          FrameOptions: { FrameOption: DENY, Override: true }
+          ReferrerPolicy: { ReferrerPolicy: no-referrer, Override: true }
+          StrictTransportSecurity: { AccessControlMaxAgeSec: 63072000, IncludeSubdomains: true, Override: true }
+
   SiteDistribution:
     Type: AWS::CloudFront::Distribution
     Properties:
@@ -615,6 +635,15 @@ Resources:
             - EventType: viewer-request
               FunctionARN: !GetAtt SiteEdge.FunctionMetadata.FunctionARN
         CacheBehaviors:
+          - PathPattern: /s/*
+            TargetOriginId: site
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6          # CachingOptimized
+            ResponseHeadersPolicyId: !Ref SiteHeadersNoIndex
+            FunctionAssociations:
+              - EventType: viewer-request
+                FunctionARN: !GetAtt SiteEdge.FunctionMetadata.FunctionARN
           - PathPattern: /api/*
             TargetOriginId: api
             ViewerProtocolPolicy: https-only

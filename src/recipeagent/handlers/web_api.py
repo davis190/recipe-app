@@ -34,6 +34,9 @@ Routes (all under /api):
   POST   /recipes/{rid}/house/{pf}/dismiss     "not for this recipe"
   GET    /preferences                          POST /preferences {statement, items, scope}   DELETE /preferences/{pf}
   GET    /inbox                                feedback on your recipes from other people
+  GET    /recipes/{rid}/grocery?v=&scale=&units=   PUT …/grocery {key, on}   DELETE …/grocery ("new trip")
+  GET    /recipes/{rid}/shares                 POST /recipes/{rid}/shares {version?}   DELETE …/shares/{token}
+  GET    /public/shares/{token}?scale=&units=  NO AUTH — the shared recipe, nothing personal (shares.py)
   PATCH  /recipes/{rid} {field, id?, value, revision}   correction (edit in place)
   POST   /recipes/{rid}/cookbooks {cbid}       DELETE /recipes/{rid}/cookbooks/{cb}     DELETE /recipes/{rid}
 
@@ -51,12 +54,14 @@ from urllib.parse import unquote
 from recipeagent import imports
 from recipeagent.domain import (
     cookbooks,
+    grocery,
     people,
     preferences,
     ratings,
     recipes,
     render,
     search,
+    shares,
     tags,
     variations,
 )
@@ -388,8 +393,56 @@ def inbox_get(p, _e, _m):
     return {"inbox": variations.inbox(p)}
 
 
+def _scale(q: dict) -> float:
+    try:
+        return float(q.get("scale") or 1)
+    except ValueError:
+        return 1.0
+
+
+def grocery_get(p, e, m):
+    q = _q(e)
+    r = recipes.get(p, m[0], int(q["v"]) if (q.get("v") or "").isdigit() else None)
+    return grocery.for_view(p, m[0], r["doc"], scale=_scale(q), system=q.get("units") or "both")
+
+
+def grocery_check(p, e, m):
+    b = _body(e)
+    grocery.check(p, m[0], b.get("key"), bool(b.get("on")))
+    return grocery_get(p, e, m)
+
+
+def grocery_reset(p, e, m):
+    grocery.new_trip(p, m[0])
+    return grocery_get(p, e, m)
+
+
+def share_list(p, _e, m):
+    return {"shares": shares.list_for(p, m[0])}
+
+
+def share_create(p, e, m):
+    n = _body(e).get("version")
+    if n is not None and not isinstance(n, int):
+        raise Invalid("version must be a number.")
+    s = shares.create(p, m[0], n)
+    return {"share": s, "shares": shares.list_for(p, m[0])}
+
+
+def share_revoke(p, _e, m):
+    shares.revoke(p, m[0], m[1])
+    return {"shares": shares.list_for(p, m[0])}
+
+
+def public_share(e, m):
+    q = _q(e)
+    return shares.view(m[0], scale=_scale(q), system=q.get("units") or "both")
+
+
 _ID = r"([a-z]{1,3}_[0-9a-f]{16})"
 _SLUG = r"([a-z0-9][a-z0-9-]{0,39})"
+_SHARE = r"([A-Za-z0-9_-]{10,64})"
+PUBLIC = [("GET", rf"/api/public/shares/{_SHARE}", public_share)]
 ROUTES = [
     ("GET", r"/api/me", me),
     ("PATCH", r"/api/me", me_update),
@@ -439,12 +492,18 @@ ROUTES = [
     ("POST", r"/api/preferences", pref_create),
     ("DELETE", rf"/api/preferences/{_ID}", pref_delete),
     ("GET", r"/api/inbox", inbox_get),
+    ("GET", rf"/api/recipes/{_ID}/grocery", grocery_get),
+    ("PUT", rf"/api/recipes/{_ID}/grocery", grocery_check),
+    ("DELETE", rf"/api/recipes/{_ID}/grocery", grocery_reset),
+    ("GET", rf"/api/recipes/{_ID}/shares", share_list),
+    ("POST", rf"/api/recipes/{_ID}/shares", share_create),
+    ("DELETE", rf"/api/recipes/{_ID}/shares/{_SHARE}", share_revoke),
     ("DELETE", rf"/api/recipes/{_ID}/cookbooks/{_ID}", recipe_remove_cb),
 ]
 
 
-def route(method: str, path: str):
-    for m, pattern, fn in ROUTES:
+def route(method: str, path: str, table: list | None = None):
+    for m, pattern, fn in ROUTES if table is None else table:
         if m == method and (hit := re.fullmatch(pattern, path)):
             return fn, hit.groups()
     return None, ()
@@ -454,14 +513,16 @@ def handler(event, _context):
     t0 = time.time()
     method = ((event.get("requestContext") or {}).get("http") or {}).get("method", "GET")
     path = event.get("rawPath") or ""
-    fn, params = route(method, path)
+    public = path.startswith("/api/public/")          # the only unauthenticated routes: nothing personal
+    fn, params = route(method, path, PUBLIC if public else None)
     name = fn.__name__ if fn else "none"
     try:
-        p = caller(event)
-        if not fn:
-            out = _resp(404, {"error": "Not found."})
+        if public:
+            out = _resp(200, fn(event, params)) if fn else _resp(404, {"error": "Not found."})
+            out["headers"]["x-robots-tag"] = "noindex, nofollow"
         else:
-            out = _resp(200, fn(p, event, params))
+            p = caller(event)
+            out = _resp(200, fn(p, event, params)) if fn else _resp(404, {"error": "Not found."})
     except DomainError as e:
         out = _resp(e.status, {"error": str(e)})
     except Exception:

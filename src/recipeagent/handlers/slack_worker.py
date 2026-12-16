@@ -20,7 +20,18 @@ import re
 import uuid
 
 from recipeagent import blobs, imports, usage
-from recipeagent.domain import ids, people, ratings, recipes, render, search, tags, variations
+from recipeagent.domain import (
+    grocery,
+    ids,
+    people,
+    ratings,
+    recipes,
+    render,
+    search,
+    shares,
+    tags,
+    variations,
+)
 from recipeagent.domain.errors import DomainError, Forbidden
 from recipeagent.ingest import media
 from recipeagent.settings import get_settings
@@ -206,6 +217,15 @@ def on_action(m: dict) -> None:
             tags.set_cook_next(person, p["cbid"], p["rid"], on)
             api.ephemeral(m["channel"], m["user"], (f":pushpin: Added to Cook next in “{entry['name']}”." if on else
                                                     f"Removed from Cook next in “{entry['name']}”."),
+                          thread_ts=m["thread_ts"])
+        elif m["action_id"] == "grocery":
+            r = recipes.get(person, m["value"])
+            api.post(m["channel"], f"Grocery list — {r['meta']['title']}", thread_ts=m["thread_ts"],
+                     blocks=blocks.grocery_list(m["value"], r["meta"]["title"], grocery.build(r["doc"])))
+        elif m["action_id"] == "share_link":
+            s = shares.create(person, m["value"])
+            api.ephemeral(m["channel"], m["user"], f"Anyone with this link can see the recipe (no ratings or names): "
+                          f"{get_settings().site_url}{s['path']}\nRevoke it on the recipe page any time.",
                           thread_ts=m["thread_ts"])
         elif m["action_id"] == "feedback_hint":
             api.ephemeral(m["channel"], m["user"], "Reply in this thread with what you'd change — “too sweet”, "

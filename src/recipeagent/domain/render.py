@@ -79,9 +79,11 @@ def view(doc: dict, *, scale: float = 1.0, system: str = "both") -> dict:
                      "aisle": i.get("aisle"), "text": i["text"], "prov": i.get("prov"),
                      "estimated": bool(i.get("metric") and i["metric"]["prov"] == "derived" and system != "us")})
     steps = []
+    ing_ids = {i["id"] for i in doc["ingredients"]}
     for s in doc["steps"]:
         t = s.get("time")
         steps.append({"id": s["id"], "kind": s["kind"], "action": s["action"], "detail": s["detail"],
+                      "inputs": [x for x in s.get("inputs") or [] if x in ing_ids],
                       "temp": _temp(s.get("temp"), system),
                       "time": units.fmt_minutes(t["min"], t.get("max")) if t else None})
     servings = doc["servings"]

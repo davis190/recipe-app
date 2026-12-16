@@ -10,9 +10,9 @@ const STAGE: Record<string, string> = {
 };
 
 /** Paste a link or text, or choose photos / a PDF / a video; polls the import job and opens the recipe. */
-export default function ImportBox({ cbid, onDone }: { cbid: string; onDone: () => void }) {
+export default function ImportBox({ cbid, onDone, initial = "" }: { cbid: string; onDone: () => void; initial?: string }) {
   const nav = useNavigate();
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(initial);
   const [job, setJob] = useState<ImportJob | null>(null);
   const [dupes, setDupes] = useState<RecipeSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);

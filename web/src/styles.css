@@ -174,3 +174,31 @@ h2.inline { display: inline; }
 .prefs li { align-items: center; }
 .prefform { display: flex; flex-wrap: wrap; gap: .5rem; }
 .prefform input { flex: 1 1 10rem; }
+
+/* ── phase 7: grocery, share, cook mode ─────────────────────────────────── */
+a.button, .grocery .row button:not(.link), .card > button:not(.link):not(.primary), .cooknav button:not(.primary) {
+  display: inline-block; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px;
+  color: var(--ink); text-decoration: none; cursor: pointer; }
+.grocery summary { cursor: pointer; display: flex; align-items: baseline; gap: .4rem; }
+.grocery summary h2 { display: inline; margin: 0; }
+.grocery section { margin: .6rem 0; }
+.glist { list-style: none; padding: 0; margin: .3rem 0; }
+.glist li { padding: .25rem 0; }
+.glist li.got span { text-decoration: line-through; color: var(--muted); }
+.cook { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; padding: max(12px, env(safe-area-inset-top)) 16px
+  max(12px, env(safe-area-inset-bottom)); overflow-y: auto; z-index: 20; }
+.cookbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.cookdots { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 12px 0; }
+.cookdots button { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); cursor: pointer; }
+.cookdots button.on { border: 2px solid var(--accent); font-weight: 700; }
+.cookdots button.done { background: var(--accent-soft); }
+.cookstep { flex: 1; max-width: 46rem; width: 100%; margin: 0 auto; }
+.cookstep h2 { font-size: clamp(22px, 4vw, 32px); margin: .4rem 0; }
+.cookstep .big { font-size: clamp(22px, 3.6vw, 34px); line-height: 1.35; margin: .4rem 0 1rem; }
+.cookmeta { font-size: 22px; color: var(--accent); font-weight: 600; }
+.cookings { font-size: clamp(19px, 3vw, 26px); padding-left: 1.2rem; background: var(--accent-soft); border-radius: 12px; padding: .6rem 1rem .6rem 2rem; }
+.bigcheck { font-size: 22px; margin-top: 1rem; }
+.bigcheck input { width: 26px; height: 26px; }
+.cooknav { display: flex; justify-content: space-between; gap: 12px; max-width: 46rem; width: 100%; margin: 12px auto 0; }
+.cooknav button { flex: 1; font-size: 20px; padding: 14px; }
+.cookall { max-width: 46rem; width: 100%; margin: 12px auto 0; font-size: 18px; }

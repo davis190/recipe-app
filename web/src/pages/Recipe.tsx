@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { RatingPanel } from "../components/Ratings";
 import RecipeTable from "../components/RecipeTable";
 import TagEditor from "../components/TagEditor";
+import GroceryPanel from "../components/Grocery";
+import ShareLinks from "../components/ShareLinks";
 import { FeedbackBox, FeedbackList, HousePanel, ProposalCard, VersionBar } from "../components/Variations";
 import { api } from "../lib/api";
 import type { CookbookSummary, RatingValue, RecipeResponse, ReviewItem, TagRef } from "../lib/types";
@@ -222,6 +224,7 @@ export default function Recipe() {
           <button role="tab" aria-selected={shown === "table"} className={shown === "table" ? "on" : ""} onClick={() => setTab("table")} disabled={!v.table.cells.length}>Table</button>
           <button role="tab" aria-selected={shown === "list"} className={shown === "list" ? "on" : ""} onClick={() => setTab("list")}>List</button>
         </div>
+        <Link className="button" to={`/recipes/${rid}/cook?${qs}`}>Cook mode</Link>
       </div>
 
       {shown === "table" ? <RecipeTable view={v} /> : (
@@ -246,6 +249,8 @@ export default function Recipe() {
         </div>
       )}
       {v.table.issues.length > 0 && shown === "list" && <p className="muted small">The table view isn't available for this recipe yet.</p>}
+
+      <GroceryPanel rid={rid!} qs={qs} open={params.get("grocery") === "1"} />
 
       {v.notes.length > 0 && <section className="card"><h2>Notes</h2><ul>{v.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></section>}
 
@@ -299,6 +304,7 @@ export default function Recipe() {
           </select>
         )}
       </section>
+      {(data.is_owner || data.role !== "viewer") && <ShareLinks rid={rid!} version={data.version.n} isMain={data.version.main} />}
       {data.is_owner && <button className="link danger" onClick={remove}>Delete recipe everywhere</button>}
     </article>
   );

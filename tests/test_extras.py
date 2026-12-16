@@ -1,0 +1,127 @@
+"""Phase 7: grocery list, public share links (and the unauthenticated route), aisle edits."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from recipeagent.domain import cookbooks, grocery, ratings, recipes, schema, shares
+from recipeagent.domain.errors import Forbidden, Invalid, NotFound
+from recipeagent.handlers import web_api
+
+FIX = Path(__file__).parent / "fixtures"
+SOURCE = (FIX / "brownie_source.txt").read_text()
+DRAFT = json.loads((FIX / "brownie_draft.json").read_text())
+
+
+def base_doc():
+    return schema.normalize(json.loads(json.dumps(DRAFT["recipes"][0])), SOURCE)
+
+
+def add(p, cbid=None, doc=None):
+    return recipes.create(p, cbid or cookbooks.list_for(p["pid"])[0]["cbid"], doc or base_doc(),
+                          {"kind": "url", "url": "https://example.test/b", "site": "example.test",
+                           "creator": {"name": "Chef Jo", "handle": None}})["rid"]
+
+
+def _ev(p, method, path, body=None, q=None):
+    claims = {"sub": p["sub"], "email": p["email"], "email_verified": "true"} if p else {}
+    return {"requestContext": {"http": {"method": method}, "authorizer": {"jwt": {"claims": claims}}},
+            "rawPath": path, "body": json.dumps(body or {}), "queryStringParameters": q}
+
+
+# ── grocery ─────────────────────────────────────────────────────────────────
+
+def test_grocery_groups_by_aisle_scales_and_combines_same_item():
+    doc = base_doc()
+    doc["ingredients"].append({**doc["ingredients"][1], "id": "i99"})        # sugar again, 1 cup
+    groups = grocery.build(doc, scale=2, system="us")
+    aisles = [g["aisle"] for g in groups]
+    assert aisles == [a for a in schema.AISLES if a in aisles]                 # store order
+    sugar = [i for g in groups for i in g["items"] if i["item"] == "sugar"]
+    assert len(sugar) == 1 and sugar[0]["amount"] == "4 cups"                  # (1 + 1) × 2
+    assert grocery.build(doc)[0]["aisle"] in schema.AISLES
+    txt = grocery.text("Brownies", groups, 8)
+    assert txt.startswith("Brownies (serves 8)") and "- 4 cups sugar" in txt
+
+
+def test_checks_are_per_person_and_new_trip_clears(sign_in):
+    a, b = sign_in("Alex"), sign_in("Bo")
+    cb = cookbooks.create(a, "Family")["cbid"]
+    cookbooks.share(a, cb, "bo@example.test", "viewer")
+    rid = add(a, cb)
+    key = grocery.build(recipes.get(a, rid)["doc"])[0]["items"][0]["key"]
+    grocery.check(a, rid, key, True)
+    assert grocery.checked(a, rid) == {key} and grocery.checked(b, rid) == set()
+    view = grocery.for_view(a, rid, recipes.get(a, rid)["doc"], scale=1, system="both")
+    assert view["checked"] == [key]
+    first = view["groups"][0]["items"][0]
+    assert f"- {first['amount']} {first['item']}" not in view["text"]           # checked items leave the copy text
+    grocery.new_trip(a, rid)
+    assert grocery.checked(a, rid) == set()
+
+
+def test_editors_change_an_ingredients_aisle(sign_in):
+    a = sign_in("Alex")
+    rid = add(a)
+    rev = recipes.get(a, rid)["version"]["revision"]
+    recipes.correct(a, rid, {"field": "ingredient.aisle", "id": "i2", "value": "pantry"}, rev)
+    assert next(i for i in recipes.get(a, rid)["doc"]["ingredients"] if i["id"] == "i2")["aisle"] == "pantry"
+    with pytest.raises(Invalid):
+        recipes.correct(a, rid, {"field": "ingredient.aisle", "id": "i2", "value": "garage"}, rev + 1)
+
+
+# ── share links ─────────────────────────────────────────────────────────────
+
+def test_share_link_shows_the_recipe_and_nothing_personal(sign_in):
+    a, b = sign_in("Alex"), sign_in("Bo")
+    rid = add(a)
+    ratings.rate(a, rid, a["pid"], "awesome")
+    s = shares.create(a, rid)
+    out = shares.view(s["token"])
+    assert out["title"] == "Espresso Brownies" and out["source"]["creator"]["name"] == "Chef Jo"
+    blob = json.dumps(out)
+    for secret in ("Alex", "awesome", a["pid"], "owner", "cookbook"):
+        assert secret not in blob
+    with pytest.raises(NotFound):                       # Bo can't see the recipe, so can't revoke it either
+        shares.revoke(b, rid, s["token"])
+    shares.revoke(a, rid, s["token"])
+    with pytest.raises(NotFound):
+        shares.view(s["token"])
+    s2 = shares.create(a, rid)
+    recipes.delete(a, rid)
+    with pytest.raises(NotFound):
+        shares.view(s2["token"])
+
+
+def test_viewers_cannot_make_links_and_a_link_can_pin_a_version(sign_in):
+    a, b = sign_in("Alex"), sign_in("Bo")
+    cb = cookbooks.create(a, "Family")["cbid"]
+    cookbooks.share(a, cb, "bo@example.test", "viewer")
+    rid = add(a, cb)
+    with pytest.raises(Forbidden):
+        shares.create(b, rid)
+    assert shares.list_for(b, rid) == []
+    s = shares.create(a, rid, 1)
+    assert s["n"] == 1 and shares.list_for(a, rid)[0]["yours"]
+    with pytest.raises(NotFound):
+        shares.create(a, rid, 7)
+
+
+def test_public_route_needs_no_sign_in_and_says_noindex(sign_in):
+    a = sign_in("Alex")
+    rid = add(a)
+    r = web_api.handler(_ev(a, "POST", f"/api/recipes/{rid}/shares", {}), None)
+    token = json.loads(r["body"])["share"]["token"]
+    r = web_api.handler(_ev(None, "GET", f"/api/public/shares/{token}", q={"scale": "2", "units": "metric"}), None)
+    assert r["statusCode"] == 200 and r["headers"]["x-robots-tag"] == "noindex, nofollow"
+    assert json.loads(r["body"])["view"]["scale"] == 2
+    assert web_api.handler(_ev(None, "GET", "/api/public/shares/nope-nope-nope"), None)["statusCode"] == 404
+    assert web_api.handler(_ev(None, "GET", "/api/public/other"), None)["statusCode"] == 404
+    assert web_api.handler(_ev(None, "GET", f"/api/recipes/{rid}"), None)["statusCode"] == 403   # still private
+    g = json.loads(web_api.handler(_ev(a, "GET", f"/api/recipes/{rid}/grocery", q={"scale": "2"}), None)["body"])
+    key = g["groups"][0]["items"][0]["key"]
+    g = json.loads(web_api.handler(_ev(a, "PUT", f"/api/recipes/{rid}/grocery", {"key": key, "on": True}), None)["body"])
+    assert g["checked"] == [key]
+    g = json.loads(web_api.handler(_ev(a, "DELETE", f"/api/recipes/{rid}/grocery"), None)["body"])
+    assert g["checked"] == []

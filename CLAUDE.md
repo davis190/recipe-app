@@ -17,7 +17,8 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
     `ids.py`, `errors.py` (DomainError → HTTP status), `recipes.py` (recipes in several cookbooks, versions,
     corrections), `tags.py` (tags per cookbook, the AI tagger's rules, cook next), `ratings.py` (ratings +
     who sees them), `variations.py` (feedback, suggested variations as diffs applied by code, versions, pin, inbox),
-    `preferences.py` (house preferences + conflicts), `search.py` (word search + filters), `dedupe.py` (looks-like-the-same-dish), `schema.py` (extraction JSON schema + `normalize`: grounding, provenance, derived values, review
+    `preferences.py` (house preferences + conflicts), `grocery.py` (grocery list + check-offs), `shares.py` (public
+    share links), `search.py` (word search + filters), `dedupe.py` (looks-like-the-same-dish), `schema.py` (extraction JSON schema + `normalize`: grounding, provenance, derived values, review
     list), `table.py` (tabular layout from the step graph), `units.py` (all unit math), `render.py` (display view)
   - `imports.py` (import jobs: Source → extract → normalize → save + keep media), `ingest/` (`fetch.py`
     SSRF-safe fetch, `html.py` JSON-LD + readable text, `media.py` uploads + type checks, `pdf.py`, `video.py`
@@ -44,7 +45,8 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
 - AWS CLI: `AWS_PROFILE` / `AWS_REGION` from `.env.local`.
 
 ## Rules
-- The caller is always the verified JWT login (`web_api.caller` → `people.sign_in`), never a request field.
+- The caller is always the verified JWT login (`web_api.caller` → `people.sign_in`), never a request field. The one
+  exception is `GET /api/public/*` (share links, `web_api.PUBLIC`): no caller, and nothing personal in the response.
 - Non-members get 404 for a cookbook (don't reveal it exists); members without the role get 403.
 - Every rule lives in `domain/`; handlers only parse, call, and map errors. Add a test with each rule.
 - Logs carry route, status, duration and ids only — no emails, names or recipe content.

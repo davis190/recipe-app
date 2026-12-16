@@ -257,7 +257,7 @@ def test_card_has_tags_rate_and_cook_next(slack, monkeypatch):
     card = [p for p in slack.sent("chat.postMessage") if p.get("blocks")][-1]
     assert any("`dessert`" in json.dumps(b) for b in card["blocks"] if b["type"] == "context")
     buttons = {e["action_id"]: e for e in card["blocks"][-1]["elements"]}
-    assert set(buttons) == {"open_recipe", "show_list", "rate", "feedback_hint", "cook_next"}
+    assert set(buttons) == {"open_recipe", "show_list", "rate", "feedback_hint", "grocery", "share_link", "cook_next"}
     rid = buttons["rate"]["value"]
 
     def act(action_id, value, response_url="https://hooks.slack.com/x"):
