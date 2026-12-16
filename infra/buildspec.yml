@@ -11,7 +11,7 @@ phases:
       python: 3.13
       nodejs: 22
     commands:
-      - pip install --quiet -e '.[dev]'
+      - pip install --quiet -e '.[dev]' -r infra/requirements-layer.txt
   pre_build:
     commands:
       - ruff check src tests
@@ -34,6 +34,7 @@ phases:
         python -c 'import json,os; print(json.dumps({"Parameters": {"ArtifactBucket": os.environ["ARTIFACT_BUCKET"],
         "SiteCodeKey": os.environ["SITE_KEY"], "GoogleConfigured": os.environ["GOOGLE"],
         "AlertEmail": os.environ.get("ALERT_EMAIL", "")}}))' > params.json
+      - bash infra/build_layer.sh
       - sam build --template-file infra/template.yaml --build-dir .aws-sam/build
       - >
         sam package --template-file .aws-sam/build/template.yaml

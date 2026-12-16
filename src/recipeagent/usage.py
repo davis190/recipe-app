@@ -1,0 +1,52 @@
+"""Per-person and global daily limits (sign-up is open to any Google account — SPEC §10).
+
+Counters live in the events table (TTL 40 days): pk USAGE#<yyyy-mm-dd>, sk PERSON#<pid> | ALL.
+Read-modify-write is fine at this scale; a race can overshoot a cap by one request, never more.
+"""
+
+from __future__ import annotations
+
+import time
+from datetime import UTC, datetime
+
+from recipeagent import db
+from recipeagent.domain.errors import DomainError
+
+IMPORTS_PER_DAY = 30
+USER_USD_PER_DAY = 1.00
+GLOBAL_USD_PER_DAY = 5.00
+
+
+class LimitReached(DomainError):
+    status = 429
+
+
+def _day() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%d")
+
+
+def _row(sk: str) -> dict:
+    return db.events().get(f"USAGE#{_day()}", sk) or {"pk": f"USAGE#{_day()}", "sk": sk, "imports": 0, "usd": 0.0}
+
+
+def check_import(pid: str) -> None:
+    me, everyone = _row(f"PERSON#{pid}"), _row("ALL")
+    if me["imports"] >= IMPORTS_PER_DAY:
+        raise LimitReached(f"You've imported {IMPORTS_PER_DAY} recipes today — the limit resets at midnight UTC.")
+    if me["usd"] >= USER_USD_PER_DAY or everyone["usd"] >= GLOBAL_USD_PER_DAY:
+        raise LimitReached("Recipe reading is paused for today (daily spending cap). It resets at midnight UTC.")
+
+
+def record(pid: str, *, imports: int = 0, usd: float = 0.0) -> None:
+    ttl = int(time.time()) + 40 * 86400
+    for sk in (f"PERSON#{pid}", "ALL"):
+        r = _row(sk)
+        r["imports"] += imports
+        r["usd"] = round(r["usd"] + usd, 6)
+        r["ttl"] = ttl
+        db.events().put(r)
+
+
+def today(pid: str) -> dict:
+    r = _row(f"PERSON#{pid}")
+    return {"imports": r["imports"], "imports_limit": IMPORTS_PER_DAY}

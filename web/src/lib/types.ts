@@ -17,3 +17,32 @@ export interface CookbookDetail {
   members: Member[];
   invites: Invite[];
 }
+
+export interface SourceMeta {
+  kind?: "url" | "text"; url?: string; platform?: string; site?: string | null; page_title?: string | null;
+  image?: string | null; creator?: { name: string | null; handle: string | null }; imported_at?: string;
+}
+export interface RecipeSummary { rid: string; title: string; image?: string | null; source: SourceMeta; total_min?: number | null }
+export interface ImportJob { id: string; status: "queued" | "running" | "done" | "failed"; error?: string | null;
+  recipes?: { rid: string; title: string; review: number }[] | null }
+export type ImportStart = { status: "queued"; job: ImportJob } | { status: "duplicate"; existing: RecipeSummary[] };
+
+export interface Cell { kind: "ingredient" | "step" | "filler"; id: string | null; row: number; rowspan: number; col: number; colspan: number }
+export interface TableLayout { prep: string[]; rows: string[]; ncols: number; cells: Cell[]; prefer: "table" | "list"; issues: string[] }
+export interface ViewIngredient { id: string; amount: string; item: string; note?: string | null; group?: string | null; text: string; prov?: string; estimated: boolean }
+export interface ViewStep { id: string; kind: "prep" | "step"; action: string; detail: string; temp: string | null; time: string | null }
+export interface ReviewItem { field: string; reason: string }
+export interface RecipeView {
+  title: string; summary?: string | null;
+  servings: { value: number | null; base: number | null; text?: string | null; prov: string };
+  times: Record<"prep" | "cook" | "total", { text: string | null; prov: string }>;
+  equipment: string[]; ingredients: ViewIngredient[]; steps: ViewStep[]; instructions: string[]; notes: string[];
+  review: ReviewItem[]; table: TableLayout; scale: number; system: "both" | "us" | "metric";
+}
+export interface RecipeResponse {
+  rid: string;
+  meta: { title: string; owner: string; main: number; versions: number; source: SourceMeta; image?: string | null; created_at: string };
+  version: { n: number; kind: string; revision: number };
+  role: Role; is_owner: boolean; cookbooks: { cbid: string; name: string; role: Role }[];
+  view: RecipeView;
+}

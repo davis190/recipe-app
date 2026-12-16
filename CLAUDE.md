@@ -14,7 +14,12 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
 - `src/recipeagent/`
   - `domain/` — deterministic rules, no model: `people.py` (people, logins, households, attach-login, merge),
     `cookbooks.py` (cookbooks, roles, sharing, invites, show_family_ratings), `access.py` (role checks),
-    `ids.py`, `errors.py` (DomainError → HTTP status)
+    `ids.py`, `errors.py` (DomainError → HTTP status), `recipes.py` (recipes in several cookbooks, versions,
+    corrections), `schema.py` (extraction JSON schema + `normalize`: grounding, provenance, derived values, review
+    list), `table.py` (tabular layout from the step graph), `units.py` (all unit math), `render.py` (display view)
+  - `imports.py` (import jobs: source → extract → normalize → save), `ingest/` (`fetch.py` SSRF-safe fetch,
+    `html.py` JSON-LD + readable text), `llm.py` (Claude on Bedrock, structured output, fallbacks; `FAKE` in tests),
+    `usage.py` (daily limits), `config/models.json` (the only place model ids live), `prompts/extract.md`
   - `handlers/` — Lambda entry points: `web_api` (routes listed in its docstring), `cognito_google` (custom
     resource: Google IdP from SSM), `site_deployer` (custom resource: publish the SPA zip)
   - `db.py` — DynamoDB + identical in-memory twin (`put_new`, `put_if_revision`, `update_if` are the only
@@ -35,6 +40,12 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
 - Non-members get 404 for a cookbook (don't reveal it exists); members without the role get 403.
 - Every rule lives in `domain/`; handlers only parse, call, and map errors. Add a test with each rule.
 - Logs carry route, status, duration and ids only — no emails, names or recipe content.
+- The model never does arithmetic or decides provenance on its own: units, scaling, totals, metric values,
+  grounding checks and the table layout are code. Nothing missing from the source is filled with a guess.
+- Bedrock structured outputs: ≤ 16 union-typed fields per schema (use 0 / "" for absent), and the extraction
+  schema fails with thinking on (grammar too large). See DECISIONS "Phase 2".
+- Live model check: `set -a; source .env.local; set +a` then call `llm.structured(...)` — see DECISIONS for which
+  models this account can use.
 - Keep idle cost near zero: no always-on compute, no VPC/NAT.
 
 ## Bootstrap (one time, done 2026-12-15 unless noted)

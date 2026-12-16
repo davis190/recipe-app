@@ -1,0 +1,3 @@
+# Lambda deps layer (arm64, Python 3.13). Pinned; bump deliberately.
+# boto3/botocore come from the Lambda runtime (removed from the layer by build_layer.sh).
+anthropic[bedrock]==2.21.0

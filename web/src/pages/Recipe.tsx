@@ -1,0 +1,178 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import RecipeTable from "../components/RecipeTable";
+import { api } from "../lib/api";
+import type { CookbookSummary, RecipeResponse, ReviewItem } from "../lib/types";
+
+const SCALES = [0.5, 1, 2, 3];
+const fmtScale = (s: number) => (s === 0.5 ? "½×" : `${s}×`);
+
+function ReviewRow({ item, index, onFix }: { item: ReviewItem; index: number; onFix: (body: object) => Promise<void> }) {
+  const [value, setValue] = useState("");
+  const f = item.field;
+  const numeric = f === "servings" || f.startsWith("times.") || /^ingredients\.[^.]+\.qty$/.test(f);
+  const body = () => {
+    if (f === "servings" || f.startsWith("times.")) return { field: f, value };
+    const id = f.split(".")[1];
+    return { field: "ingredient.qty", id, value };
+  };
+  return (
+    <li>
+      <span>{item.reason}</span>
+      <span className="row">
+        {numeric && (
+          <form className="row" onSubmit={(e) => { e.preventDefault(); onFix(body()).then(() => setValue("")); }}>
+            <input value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" size={6} required
+              placeholder={f.startsWith("times.") ? "minutes" : f === "servings" ? "servings" : "amount"} aria-label={item.reason} />
+            <button className="link">Save</button>
+          </form>
+        )}
+        <button className="link" onClick={() => onFix({ field: "review.dismiss", id: index })}>Dismiss</button>
+      </span>
+    </li>
+  );
+}
+
+export default function Recipe() {
+  const { rid } = useParams();
+  const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const scale = Number(params.get("scale") || 1);
+  const units = params.get("units") || "both";
+  const [data, setData] = useState<RecipeResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<"table" | "list" | null>(null);
+  const [mine, setMine] = useState<CookbookSummary[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    api<RecipeResponse>(`/recipes/${rid}?scale=${scale}&units=${units}`).then(setData).catch((e) => setError(e.message));
+  }, [rid, scale, units]);
+  useEffect(load, [load]);
+  useEffect(() => { api<{ cookbooks: CookbookSummary[] }>("/cookbooks").then((d) => setMine(d.cookbooks)).catch(() => {}); }, []);
+
+  if (error) return <div className="page"><p className="error">{error}</p></div>;
+  if (!data) return <div className="page"><p className="muted">Loading…</p></div>;
+  const v = data.view;
+  const src = data.meta.source;
+  const canEdit = data.role !== "viewer" || data.is_owner;
+  const shown = tab ?? (v.table.prefer === "table" && v.table.cells.length ? "table" : "list");
+  const set = (k: string, val: string) => { const p = new URLSearchParams(params); p.set(k, val); setParams(p, { replace: true }); };
+
+  const fix = async (body: object) => {
+    setBusy(true);
+    try {
+      setData(await api<RecipeResponse>(`/recipes/${rid}?scale=${scale}&units=${units}`,
+        { method: "PATCH", body: JSON.stringify({ ...body, revision: data.version.revision }) }));
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+  const addTo = async (cbid: string) => {
+    if (!cbid) return;
+    try { setData(await api<RecipeResponse>(`/recipes/${rid}/cookbooks`, { method: "POST", body: JSON.stringify({ cbid }) })); }
+    catch (e) { setError((e as Error).message); }
+  };
+  const removeFrom = async (cbid: string, name: string) => {
+    const last = data.cookbooks.length === 1;
+    if (!confirm(last ? `Remove from “${name}”? It's in no other cookbook you can see, so it may be deleted.` : `Remove from “${name}”?`)) return;
+    try {
+      const r = await api<{ deleted: boolean }>(`/recipes/${rid}/cookbooks/${cbid}`, { method: "DELETE" });
+      if (r.deleted || last) nav(`/cookbooks/${cbid}`); else load();
+    } catch (e) { setError((e as Error).message); }
+  };
+  const remove = async () => {
+    if (!confirm("Delete this recipe from every cookbook? This can't be undone.")) return;
+    try { await api(`/recipes/${rid}`, { method: "DELETE" }); nav("/"); } catch (e) { setError((e as Error).message); }
+  };
+
+  const addable = mine.filter((c) => c.role !== "viewer" && !data.cookbooks.some((x) => x.cbid === c.cbid));
+  const creator = src.creator?.name || src.creator?.handle;
+  const times = (["prep", "cook", "total"] as const).filter((k) => v.times[k].text);
+
+  return (
+    <article className="page recipe">
+      <header className="rhead">
+        {data.meta.image && <img src={data.meta.image} alt="" className="hero" referrerPolicy="no-referrer" />}
+        <div>
+          <h1>{v.title}</h1>
+          <p className="muted small">
+            {creator && <>By {creator} · </>}
+            {src.url ? <a href={src.url} target="_blank" rel="noreferrer noopener">{src.site || "Source"}</a> : "Pasted text"}
+          </p>
+          {v.summary && <p>{v.summary}</p>}
+          <dl className="facts">
+            {v.servings.value != null && <div><dt>Serves</dt><dd>{v.servings.value}{v.servings.text ? ` (${v.servings.text})` : ""}</dd></div>}
+            {times.map((k) => <div key={k}><dt>{k[0].toUpperCase() + k.slice(1)}</dt><dd className={v.times[k].prov !== "stated" ? "est" : ""} title={v.times[k].prov === "derived" ? "Calculated" : v.times[k].prov === "inferred" ? "Estimated" : undefined}>{v.times[k].text}</dd></div>)}
+            {v.equipment.length > 0 && <div><dt>Equipment</dt><dd>{v.equipment.join(", ")}</dd></div>}
+          </dl>
+        </div>
+      </header>
+
+      {v.review.length > 0 && (
+        <section className="card review" aria-live="polite">
+          <h2>Needs review</h2>
+          <ul>{v.review.map((r, i) => canEdit
+            ? <ReviewRow key={`${r.field}-${i}`} item={r} index={i} onFix={fix} />
+            : <li key={`${r.field}-${i}`}>{r.reason}</li>)}</ul>
+          {busy && <p className="muted small">Saving…</p>}
+        </section>
+      )}
+
+      <div className="controls">
+        <div className="seg" role="group" aria-label="Scale">
+          {SCALES.map((s) => <button key={s} className={s === scale ? "on" : ""} onClick={() => set("scale", String(s))}>{fmtScale(s)}</button>)}
+        </div>
+        <div className="seg" role="group" aria-label="Units">
+          {(["both", "us", "metric"] as const).map((u) => <button key={u} className={u === units ? "on" : ""} onClick={() => set("units", u)}>{u === "both" ? "US + metric" : u === "us" ? "US" : "Metric"}</button>)}
+        </div>
+        <div className="seg" role="tablist" aria-label="View">
+          <button role="tab" aria-selected={shown === "table"} className={shown === "table" ? "on" : ""} onClick={() => setTab("table")} disabled={!v.table.cells.length}>Table</button>
+          <button role="tab" aria-selected={shown === "list"} className={shown === "list" ? "on" : ""} onClick={() => setTab("list")}>List</button>
+        </div>
+      </div>
+
+      {shown === "table" ? <RecipeTable view={v} /> : (
+        <div className="listview">
+          <section>
+            <h2>Ingredients</h2>
+            <ul className="ings">
+              {v.ingredients.map((i, n) => (
+                <li key={i.id} className={i.prov === "unverified" ? "unverified" : ""}>
+                  {i.group && (n === 0 || v.ingredients[n - 1].group !== i.group) && <h3>{i.group}</h3>}
+                  {i.amount && <strong>{i.amount} </strong>}{i.item}{i.note && <span className="muted">, {i.note}</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section>
+            <h2>Method</h2>
+            <ol className="method">
+              {(v.instructions.length ? v.instructions : v.steps.map((s) => s.detail)).map((s, n) => <li key={n}>{s}</li>)}
+            </ol>
+          </section>
+        </div>
+      )}
+      {v.table.issues.length > 0 && shown === "list" && <p className="muted small">The table view isn't available for this recipe yet.</p>}
+
+      {v.notes.length > 0 && <section className="card"><h2>Notes</h2><ul>{v.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></section>}
+
+      <section className="card">
+        <h2>In cookbooks</h2>
+        <ul className="list">
+          {data.cookbooks.map((c) => (
+            <li key={c.cbid} className="member">
+              <Link className="grow" to={`/cookbooks/${c.cbid}`}>{c.name}</Link>
+              {c.role !== "viewer" && <button className="link danger" onClick={() => removeFrom(c.cbid, c.name)}>Remove</button>}
+            </li>
+          ))}
+        </ul>
+        {addable.length > 0 && (
+          <select value="" onChange={(e) => addTo(e.target.value)} aria-label="Add to another cookbook">
+            <option value="">Add to another cookbook…</option>
+            {addable.map((c) => <option key={c.cbid} value={c.cbid}>{c.name}</option>)}
+          </select>
+        )}
+      </section>
+      {data.is_owner && <button className="link danger" onClick={remove}>Delete recipe everywhere</button>}
+    </article>
+  );
+}

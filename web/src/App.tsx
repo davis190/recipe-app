@@ -4,6 +4,7 @@ import Callback from "./pages/Callback";
 import Cookbook from "./pages/Cookbook";
 import Cookbooks from "./pages/Cookbooks";
 import Household from "./pages/Household";
+import Recipe from "./pages/Recipe";
 import SignIn from "./pages/SignIn";
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -32,6 +33,7 @@ export default function App() {
       <Route path="/" element={authed(<Cookbooks />)} />
       <Route path="/cookbooks/:cbid" element={authed(<Cookbook />)} />
       <Route path="/household" element={authed(<Household />)} />
+      <Route path="/recipes/:rid" element={authed(<Recipe />)} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

@@ -58,6 +58,7 @@ Globals:
     CodeUri: ../src
     MemorySize: 512
     Timeout: 30
+    Layers: [!Ref DepsLayer]
     Environment:
       Variables:
         STAGE: !Ref Stage
@@ -67,6 +68,15 @@ Globals:
         SITE_URL: !Sub https://${SiteDomain}
 
 Resources:
+  DepsLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub recipeagent-${Stage}-deps
+      ContentUri: ../.build/layer
+      CompatibleRuntimes: [python3.13]
+      CompatibleArchitectures: [arm64]
+      RetentionPolicy: Delete
+
   # ── storage ────────────────────────────────────────────────────────────────
   # Canonical records (people, households, cookbooks, recipes…). No TTL. AWS-owned encryption: recipe data
   # isn't health data, so no customer-managed key (see DECISIONS).
@@ -254,10 +264,26 @@ Resources:
       FunctionName: !Sub recipeagent-${Stage}-web-api
       Handler: recipeagent.handlers.web_api.handler
       MemorySize: 1024
+      Timeout: 300            # HTTP requests are cut at 30 s by API Gateway; async import jobs use the rest
       LoggingConfig: { LogGroup: !Ref WebApiLogs }
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref DataTable }
         - DynamoDBCrudPolicy: { TableName: !Ref EventsTable }
+        - Statement:
+            - Sid: Claude      # model ids live in config/models.json; Anthropic models only
+              Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+              Resource:
+                - arn:aws:bedrock:*::foundation-model/anthropic.*
+                - !Sub arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*.anthropic.*
+            - Sid: ClaudeMantle
+              Effect: Allow
+              Action: bedrock-mantle:CreateInference
+              Resource: "*"
+            - Sid: AsyncImports  # async self-invocation for import jobs
+              Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:recipeagent-${Stage}-web-api
       Events:
         Api:
           Type: HttpApi

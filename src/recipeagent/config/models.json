@@ -1,0 +1,39 @@
+{
+  "_comment": "The only place model ids live. Change a role's model only with eval results (evals/, phase 9). Prices are USD per 1M tokens (in, out), used for the spend caps. 2026-12-16: the 5.5 / 5 / Opus 4.8 models return 403 for this account even with Marketplace agreements accepted; Opus 4.6 and Sonnet 4.6 work on bedrock-runtime. Thinking is off for the extractor: with adaptive thinking, Bedrock rejects the extraction schema's compiled grammar as too large.",
+  "roles": {
+    "extractor": {
+      "model": "us.anthropic.claude-opus-4-6-v1",
+      "endpoint": "runtime",
+      "effort": "medium",
+      "max_tokens": 32000
+    }
+  },
+  "fallbacks": {
+    "extractor": [
+      {
+        "model": "us.anthropic.claude-sonnet-4-6",
+        "endpoint": "runtime",
+        "effort": "medium",
+        "max_tokens": 32000
+      }
+    ]
+  },
+  "prices": {
+    "us.anthropic.claude-opus-4-6-v1": [
+      5.0,
+      25.0
+    ],
+    "us.anthropic.claude-sonnet-4-6": [
+      3.0,
+      15.0
+    ],
+    "anthropic.claude-opus-5-5": [
+      4.0,
+      20.0
+    ],
+    "anthropic.claude-sonnet-5-5": [
+      2.0,
+      10.0
+    ]
+  }
+}

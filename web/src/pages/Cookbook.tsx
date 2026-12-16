@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import ImportBox from "../components/ImportBox";
 import { api } from "../lib/api";
-import type { CookbookDetail, Me, Role } from "../lib/types";
+import type { CookbookDetail, Me, RecipeSummary, Role } from "../lib/types";
 import { useAction, useLoad } from "../lib/useLoad";
 
 const json = (method: string, body?: unknown) => ({ method, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -11,6 +12,7 @@ export default function Cookbook() {
   const nav = useNavigate();
   const { data, error, reload, setData } = useLoad<CookbookDetail>(`/cookbooks/${cbid}`);
   const me = useLoad<Me>("/me");
+  const list = useLoad<{ recipes: RecipeSummary[] }>(`/cookbooks/${cbid}/recipes`);
   const act = useAction();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("viewer");
@@ -62,9 +64,24 @@ export default function Cookbook() {
         </form>
       )}
 
-      <section className="card empty">
-        <p className="muted">No recipes yet. Importing from links, photos and video comes next.</p>
-      </section>
+      {cookbook.role !== "viewer" && <ImportBox cbid={cbid!} onDone={list.reload} />}
+
+      {list.data && list.data.recipes.length === 0 && (
+        <section className="card empty"><p className="muted">No recipes yet{cookbook.role !== "viewer" ? " — paste a link or recipe text above" : ""}.</p></section>
+      )}
+      {list.data && list.data.recipes.length > 0 && (
+        <ul className="cards recipes">
+          {list.data.recipes.map((r) => (
+            <li key={r.rid}>
+              <Link to={`/recipes/${r.rid}`} className="card rcard">
+                {r.image ? <img src={r.image} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <div className="noimg" aria-hidden />}
+                <span className="cb-name">{r.title}</span>
+                <span className="muted small">{[r.source.creator?.name || r.source.site, r.total_min ? `${r.total_min} min` : null].filter(Boolean).join(" · ")}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {cookbook.default ? (
         <p className="muted small">This is your private cookbook. Create another cookbook to share recipes with people.</p>

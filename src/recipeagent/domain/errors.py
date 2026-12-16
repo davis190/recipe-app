@@ -23,3 +23,9 @@ class Busy(DomainError):
     """A concurrent first sign-in is still being set up — retry."""
 
     status = 503
+
+
+class Conflict(DomainError):
+    """Optimistic revision check lost — reload and retry."""
+
+    status = 409

@@ -14,6 +14,11 @@ Routes (all under /api):
   DELETE /household/members/{pid}
   POST   /household/members/{pid}/login {email}     DELETE /household/members/{pid}/login
   POST   /household/invites/{pid}/accept       POST /household/invites/{pid}/decline
+  GET    /cookbooks/{cb}/recipes
+  POST   /imports {cbid, url | text, force?}   GET /imports/{job}       (the import runs asynchronously)
+  GET    /recipes/{rid}?scale=&units=          view at a scale and unit system (both | us | metric)
+  PATCH  /recipes/{rid} {field, id?, value, revision}   correction (edit in place)
+  POST   /recipes/{rid}/cookbooks {cbid}       DELETE /recipes/{rid}/cookbooks/{cb}     DELETE /recipes/{rid}
 
 Logs carry route, status and duration only.
 """
@@ -26,8 +31,10 @@ import re
 import time
 from urllib.parse import unquote
 
-from recipeagent.domain import cookbooks, people
+from recipeagent import imports
+from recipeagent.domain import cookbooks, people, recipes, render
 from recipeagent.domain.errors import DomainError, Forbidden, Invalid
+from recipeagent.settings import get_settings
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -71,8 +78,10 @@ def _bool(v) -> bool | None:
 def me(p, _e, _m):
     hh = [people.public(x) | {"pending_email": x.get("pending_email"), "you": x["pid"] == p["pid"]}
           for x in people.household_members(p["household"])]
+    from recipeagent import usage
+
     return {"person": people.public(p) | {"email": p["email"]}, "household": hh,
-            "household_invites": people.household_invites(p)}
+            "household_invites": people.household_invites(p), "usage": usage.today(p["pid"])}
 
 
 def me_update(p, e, _m):
@@ -156,6 +165,79 @@ def hh_decline(p, _e, m):
     return {"ok": True}
 
 
+def _q(e: dict) -> dict:
+    return e.get("queryStringParameters") or {}
+
+
+def cb_recipes(p, _e, m):
+    return {"recipes": recipes.list_in(p, m[0])}
+
+
+def import_start(p, e, _m):
+    b = _body(e)
+    out = imports.start(p, b.get("cbid"), url=b.get("url"), text=b.get("text"), force=bool(b.get("force")))
+    if out["status"] == "queued":
+        _dispatch(out["job"]["id"])
+    return out
+
+
+def _dispatch(job_id: str) -> None:
+    """Run the import in a second invocation of this function (async), or inline locally/in tests."""
+    s = get_settings()
+    if not s.is_aws:
+        imports.run(job_id)
+        return
+    import os
+
+    import boto3
+
+    boto3.client("lambda").invoke(FunctionName=os.environ["AWS_LAMBDA_FUNCTION_NAME"], InvocationType="Event",
+                                  Payload=json.dumps({"import_job": job_id}).encode())
+
+
+def import_get(p, _e, m):
+    return imports.get(p, m[0])
+
+
+def _view(p, rid: str, e: dict) -> dict:
+    r = recipes.get(p, rid)
+    q = _q(e)
+    try:
+        scale = float(q.get("scale") or 1)
+    except ValueError:
+        scale = 1.0
+    return {k: r[k] for k in ("rid", "meta", "version", "role", "is_owner", "cookbooks")} | {
+        "view": render.view(r["doc"], scale=scale, system=q.get("units") or "both")}
+
+
+def recipe_get(p, e, m):
+    return _view(p, m[0], e)
+
+
+def recipe_correct(p, e, m):
+    b = _body(e)
+    try:
+        rev = int(b.get("revision"))
+    except (TypeError, ValueError):
+        raise Invalid("revision is required.") from None
+    recipes.correct(p, m[0], {"field": b.get("field"), "id": b.get("id"), "value": b.get("value")}, rev)
+    return _view(p, m[0], e)
+
+
+def recipe_add_cb(p, e, m):
+    recipes.add_to_cookbook(p, m[0], _body(e).get("cbid"))
+    return _view(p, m[0], e)
+
+
+def recipe_remove_cb(p, _e, m):
+    return {"deleted": recipes.remove_from_cookbook(p, m[0], m[1])}
+
+
+def recipe_delete(p, _e, m):
+    recipes.delete(p, m[0])
+    return {"ok": True}
+
+
 _ID = r"([a-z]{1,3}_[0-9a-f]{16})"
 ROUTES = [
     ("GET", r"/api/me", me),
@@ -176,6 +258,14 @@ ROUTES = [
     ("DELETE", rf"/api/household/members/{_ID}/login", hh_cancel_login),
     ("POST", rf"/api/household/invites/{_ID}/accept", hh_accept),
     ("POST", rf"/api/household/invites/{_ID}/decline", hh_decline),
+    ("GET", rf"/api/cookbooks/{_ID}/recipes", cb_recipes),
+    ("POST", r"/api/imports", import_start),
+    ("GET", rf"/api/imports/{_ID}", import_get),
+    ("GET", rf"/api/recipes/{_ID}", recipe_get),
+    ("PATCH", rf"/api/recipes/{_ID}", recipe_correct),
+    ("DELETE", rf"/api/recipes/{_ID}", recipe_delete),
+    ("POST", rf"/api/recipes/{_ID}/cookbooks", recipe_add_cb),
+    ("DELETE", rf"/api/recipes/{_ID}/cookbooks/{_ID}", recipe_remove_cb),
 ]
 
 
@@ -187,6 +277,8 @@ def route(method: str, path: str):
 
 
 def handler(event, _context):
+    if "import_job" in event:                       # async self-invocation from import_start
+        return imports.run(event["import_job"])
     t0 = time.time()
     method = ((event.get("requestContext") or {}).get("http") or {}).get("method", "GET")
     path = event.get("rawPath") or ""

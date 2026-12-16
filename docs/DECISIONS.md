@@ -76,3 +76,16 @@ SQS FIFO per thread, Cognito + Google with a PKCE SPA on S3/CloudFront, evals ha
 | Accounts are created on the first API call (`people.sign_in`), not by a Cognito trigger | One code path for every sign-in; idempotent; works the same in tests. |
 | Reverse-index items (`PERSON#<pid>` / `CB#<cbid>`) instead of a GSI | Strongly consistent reads, and the in-memory twin stays a plain key-value store. |
 | Google sign-in turns on when `/recipeagent/web/google_client_id` exists in SSM | The first deploy works before the OAuth client exists. |
+
+## Phase 2 (2026-12-16)
+| Topic | Decision | Why |
+|---|---|---|
+| Models | Extractor = Opus 4.6 (`us.anthropic.claude-opus-4-6-v1`, bedrock-runtime), fallback Sonnet 4.6. Ids only in `src/recipeagent/config/models.json` | Every Anthropic Marketplace agreement was accepted (owner-approved), but the 5.5 / 5 / Opus 4.8 models still return 403 for this account; 4.6 works, structured outputs included. Re-probe before switching; switch only with eval results |
+| Structured outputs on Bedrock | No nullable fields in the extraction schema: "absent" is `0` / `""`, converted to null in code before anything reads the draft | Bedrock caps a schema at 16 union-typed fields (ours had 28) |
+| Thinking | Off for the extractor | With adaptive thinking on, Bedrock rejects the extraction grammar as too large. Live output without thinking was faithful on three real recipes |
+| Import execution | Same Lambda, invoked asynchronously (`InvocationType=Event`) with the job id; the browser polls `/api/imports/{id}` | Text and web imports finish in ~10–30 s; Step Functions arrives with video (phase 3), where Transcribe is asynchronous |
+| Fetching pages | Honest User-Agent (`RecipeAgent/0.1`); a site that blocks it gets "paste the recipe text instead" | Not disguising the fetcher as a browser. Some large publishers (e.g. Dotdash Meredith: Allrecipes, Serious Eats, Simply Recipes) block it; King Arthur, Budget Bytes and others work |
+| Prep steps | Code removes prep steps from any step's inputs | They're full-width rows above the table; the model sometimes lists them as inputs to "bake" |
+| Spend & limits | 30 imports/person/day; $1/person/day and $5/day overall model spend (events table counters) | Open sign-up (SPEC §10) |
+| Recipe images | The page's own image URL (https only), loaded with `no-referrer` | Phase 3 stores media in S3 |
+| Alerts | Budget/alarm notifications post to Slack once the bot exists (phase 4); until then SNS has no subscriber | Owner, 2026-12-16 |

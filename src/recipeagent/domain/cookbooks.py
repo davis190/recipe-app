@@ -103,8 +103,10 @@ def delete(actor: dict, cbid: str) -> None:
     for inv in t.query(f"CB#{cbid}", "INVITE#"):
         t.delete(f"CB#{cbid}", inv["sk"])
         t.delete(f"INVITE#{inv['email']}", f"CB#{cbid}")
+    from recipeagent.domain import recipes
+
+    recipes.remove_cookbook_entries(cbid)
     t.delete(f"CB#{cbid}", "META")
-    # Recipes (phase 2): remove this cookbook's entries; a recipe in no cookbook is deleted.
 
 
 def members(actor: dict, cbid: str) -> dict:
