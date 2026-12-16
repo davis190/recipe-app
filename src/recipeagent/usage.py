@@ -37,6 +37,11 @@ def check_import(pid: str) -> None:
         raise LimitReached("Recipe reading is paused for today (daily spending cap). It resets at midnight UTC.")
 
 
+def can_spend(pid: str) -> bool:
+    """Under both daily spend caps (for optional model calls like tagging, which skip rather than fail)."""
+    return _row(f"PERSON#{pid}")["usd"] < USER_USD_PER_DAY and _row("ALL")["usd"] < GLOBAL_USD_PER_DAY
+
+
 def record(pid: str, *, imports: int = 0, usd: float = 0.0) -> None:
     ttl = int(time.time()) + 40 * 86400
     for sk in (f"PERSON#{pid}", "ALL"):

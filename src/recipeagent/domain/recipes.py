@@ -10,7 +10,8 @@ Items (data table):
   RECIPE#<rid>  META            title, owner, main, versions, source, image, created_at, revision, deleted?
   RECIPE#<rid>  V#<nnnn>        doc (schema.normalize output), kind, created_by, created_at, revision, history[]
   RECIPE#<rid>  CB#<cbid>       (reverse index: cookbooks holding the recipe)
-  CB#<cbid>     ENTRY#<rid>     title, image, source summary, added_by, at  (listing; tags/cook-next later)
+  CB#<cbid>     ENTRY#<rid>     title, image, source summary, total_min, fp (ingredient words), added_by, at — plus tags,
+                                next (tags.py) and ratings (ratings.py): everything listings and search need
   SRC#<url key> RECIPE#<rid>    (duplicate detection by source URL)
 """
 
@@ -20,7 +21,7 @@ import hashlib
 from urllib.parse import urlsplit, urlunsplit
 
 from recipeagent import blobs, db
-from recipeagent.domain import access, cookbooks, ids, schema, table
+from recipeagent.domain import access, cookbooks, dedupe, ids, schema, table
 from recipeagent.domain.errors import Conflict, Forbidden, Invalid, NotFound
 
 CORRECTABLE = {"title", "servings", "times.prep", "times.cook", "times.total", "ingredient.qty",
@@ -80,6 +81,11 @@ def summary(m: dict) -> dict:
             "total_min": m.get("total_min")}
 
 
+def index_fields(doc: dict) -> dict:
+    """Ingredient words: what search matches on and what dedupe compares."""
+    return {"fp": dedupe.fingerprint(doc)}
+
+
 def attach_media(rid: str, keys: list[dict], cover: str | None) -> None:
     """Record the source media kept with a recipe (media/<rid>/…) and its cover image."""
     t = db.data()
@@ -101,7 +107,7 @@ def create(actor: dict, cbid: str, doc: dict, source: dict) -> dict:
     now = ids.now()
     m = {"pk": f"RECIPE#{rid}", "sk": "META", "rid": rid, "title": doc["title"], "owner": actor["pid"], "main": 1,
          "versions": 1, "source": source, "image": source.get("image"), "total_min": doc["times"]["total"]["min"],
-         "created_at": now, "revision": 1}
+         "created_at": now, "revision": 1, **index_fields(doc)}
     t.put_new(m)
     t.put({"pk": f"RECIPE#{rid}", "sk": "V#0001", "n": 1, "kind": "import", "doc": doc, "created_by": actor["pid"],
            "created_at": now, "revision": 1, "history": []})
@@ -112,18 +118,21 @@ def create(actor: dict, cbid: str, doc: dict, source: dict) -> dict:
 
 
 def _link(rid: str, cbid: str, pid: str, m: dict) -> None:
+    from recipeagent.domain import ratings
+
     t = db.data()
     t.put({"pk": f"CB#{cbid}", "sk": f"ENTRY#{rid}", "rid": rid, "title": m["title"], "image": m.get("image"),
-           "source": m.get("source") or {}, "total_min": m.get("total_min"), "added_by": pid, "at": ids.now()})
+           "image_key": m.get("image_key"), "source": m.get("source") or {}, "total_min": m.get("total_min"),
+           "fp": m.get("fp") or [], "tags": [],
+           "ratings": ratings.main_map(rid, m["main"]), "added_by": pid, "at": ids.now()})
     t.put({"pk": f"RECIPE#{rid}", "sk": f"CB#{cbid}", "cbid": cbid})
 
 
-def list_in(actor: dict, cbid: str) -> list[dict]:
-    cookbooks.require(actor, cbid, "viewer")
-    rows = db.data().query(f"CB#{cbid}", "ENTRY#")
-    rows.sort(key=lambda r: r.get("at", ""), reverse=True)
-    return [{"rid": r["rid"], "title": r["title"], "image": image_url(r), "source": r.get("source") or {},
-             "total_min": r.get("total_min")} for r in rows]
+def list_in(actor: dict, cbid: str, q: dict | None = None) -> list[dict]:
+    """A cookbook's recipes, newest first (or filtered/searched: see search.py)."""
+    from recipeagent.domain import search
+
+    return search.search(actor, q or {}, only_cbid=cbid)
 
 
 def version(rid: str, n: int) -> dict:
@@ -134,16 +143,25 @@ def version(rid: str, n: int) -> dict:
 
 
 def get(actor: dict, rid: str) -> dict:
+    from recipeagent.domain import ratings, tags
+
     m, role = require(actor, rid)
     v = version(rid, m["main"])
     mine = {c["cbid"]: c for c in cookbooks.list_for(actor["pid"])}
-    in_cbs = [{"cbid": c, "name": mine[c]["name"], "role": mine[c]["role"]} for c in cookbooks_of(rid) if c in mine]
+    in_cbs = []
+    for c in cookbooks_of(rid):
+        if c in mine:
+            e = db.data().get(f"CB#{c}", f"ENTRY#{rid}") or {}
+            in_cbs.append({"cbid": c, "name": mine[c]["name"], "role": mine[c]["role"],
+                           "tags": tags.names_for(c, e.get("tags") or []), "cook_next": e.get("next") is not None})
+    similar = [s for s in m.get("similar") or [] if (sm := _meta(s["rid"])) and role_for(actor, sm["rid"])]
     meta = {k: m.get(k) for k in ("title", "owner", "main", "versions", "source", "created_at")}
     meta["image"] = image_url(m)
     meta["media"] = [{"type": x["type"], "url": blobs.url(x["key"])} for x in m.get("media") or []]
     return {"rid": rid, "meta": meta,
             "doc": v["doc"], "version": {"n": v["n"], "kind": v["kind"], "revision": v["revision"]},
-            "role": role, "is_owner": m["owner"] == actor["pid"], "cookbooks": in_cbs}
+            "role": role, "is_owner": m["owner"] == actor["pid"], "cookbooks": in_cbs,
+            "ratings": ratings.for_recipe(actor, rid, m["main"]), "raters": ratings.raters(actor), "similar": similar}
 
 
 def add_to_cookbook(actor: dict, rid: str, cbid: str) -> None:
@@ -152,7 +170,9 @@ def add_to_cookbook(actor: dict, rid: str, cbid: str) -> None:
     if cbid in cookbooks_of(rid):
         raise Invalid("It's already in that cookbook.")
     _link(rid, cbid, actor["pid"], m)
-    # Tags are per cookbook: the tagger runs for the new cookbook here (phase 5).
+    from recipeagent.domain import tags
+
+    tags.queue_autotag(rid, cbid, actor["pid"])          # tags are per cookbook: tag it afresh for this one
 
 
 def remove_from_cookbook(actor: dict, rid: str, cbid: str) -> bool:
@@ -193,7 +213,10 @@ def _tombstone(rid: str) -> None:
 
 def remove_cookbook_entries(cbid: str) -> None:
     """Cookbook deleted: unlink its recipes; any recipe left in no cookbook is deleted."""
+    from recipeagent.domain import tags
+
     t = db.data()
+    tags.drop_cookbook(cbid)
     for e in t.query(f"CB#{cbid}", "ENTRY#"):
         t.delete(f"CB#{cbid}", e["sk"])
         t.delete(f"RECIPE#{e['rid']}", f"CB#{cbid}")
@@ -233,7 +256,35 @@ def correct(actor: dict, rid: str, change: dict, expected_revision: int) -> dict
     if field.startswith("times"):
         m["total_min"] = doc["times"]["total"]["min"]
         db.data().put(m)
+        _refresh_entries(rid, {"total_min": m["total_min"]})
+    if field == "ingredient.item":
+        m.update(index_fields(doc))
+        db.data().put(m)
+        _refresh_entries(rid, index_fields(doc))
     return v
+
+
+def _refresh_entries(rid: str, fields: dict) -> None:
+    t = db.data()
+    for cbid in cookbooks_of(rid):
+        if e := t.get(f"CB#{cbid}", f"ENTRY#{rid}"):
+            t.put({**e, **fields})
+
+
+def set_similar(rid: str, similar: list[dict]) -> None:
+    t = db.data()
+    if similar and (m := t.get(f"RECIPE#{rid}", "META")):
+        t.put({**m, "similar": similar})
+
+
+def transfer_owner(old_pid: str, new_pid: str) -> None:
+    """Account merge: recipes the old account owned (they're in cookbooks the new one now holds) change owner."""
+    t = db.data()
+    for cb in cookbooks.list_for(new_pid):
+        for e in t.query(f"CB#{cb['cbid']}", "ENTRY#"):
+            m = t.get(f"RECIPE#{e['rid']}", "META")
+            if m and m["owner"] == old_pid:
+                t.put({**m, "owner": new_pid})
 
 
 def _num(value, what: str) -> float:

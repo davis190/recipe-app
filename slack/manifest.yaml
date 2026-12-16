@@ -15,8 +15,8 @@ features:
   slash_commands:
     - command: /recipe
       url: https://recipes.claytondavis.dev/api/slack/events
-      description: Link this channel to a cookbook, check status, help
-      usage_hint: "link <cookbook> | unlink | status | help"
+      description: Search, cook next, link this channel to a cookbook, status, help
+      usage_hint: "search <words> | cooknext | link <cookbook> | unlink | status | help"
       should_escape: false
 oauth_config:
   scopes:

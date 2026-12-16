@@ -239,3 +239,65 @@ def test_ops_notifier_formats_and_routes(slack, monkeypatch):
     ops_notifier.handler({"Records": [{"Sns": {"Subject": "ALARM", "Message": alarm}}]}, None)
     posted = slack.sent("chat.postMessage")[-1]
     assert posted["channel"] == "C0OPS" and "web-api-errors" in posted["text"]
+
+
+# ── phase 5: tags on the card, rate, cook next, search ──────────────────────
+
+def test_card_has_tags_rate_and_cook_next(slack, monkeypatch):
+    from recipeagent.ingest import fetch
+
+    page = "<html><body><pre>" + SOURCE + "</pre></body></html>"
+    monkeypatch.setattr(fetch, "fetch", lambda url: fetch.Page(url, 200, "text/html", page.encode()))
+    monkeypatch.setitem(llm.FAKE_ROLES, "tagger", lambda *a: {"tags": [
+        {"name": "dessert", "existing": False, "reason": "sweet"}]})
+    run(msg("<https://example.test/brownies>"))
+    alex = people.by_email("alex@example.test")
+    cbid = cookbooks.list_for(alex["pid"])[0]["cbid"]
+    kid = people.add_family(alex, "Mia")
+    card = [p for p in slack.sent("chat.postMessage") if p.get("blocks")][-1]
+    assert any("`dessert`" in json.dumps(b) for b in card["blocks"] if b["type"] == "context")
+    buttons = {e["action_id"]: e for e in card["blocks"][-1]["elements"]}
+    assert set(buttons) == {"open_recipe", "show_list", "rate", "cook_next"}
+    rid = buttons["rate"]["value"]
+
+    def act(action_id, value, response_url="https://hooks.slack.com/x"):
+        run({"kind": "action", "team": TEAM, "channel": "D1", "user": "U1", "action_id": action_id, "value": value,
+             "message_ts": "999.1", "thread_ts": "100.1", "response_url": response_url})
+
+    act("rate", rid)
+    picker = slack.sent("chat.postEphemeral")[-1]
+    menus = [b["accessory"] for b in picker["blocks"] if b.get("accessory")]
+    assert [b["text"]["text"] for b in picker["blocks"][1:]] == ["*You*", "*Mia*"]
+    act(menus[1]["action_id"], f"{rid}|{kid['pid']}|awesome")
+    assert [(c["name"], c["value"]) for c in recipes.get(alex, rid)["ratings"]] == [("Mia", "awesome")]
+    reply = slack.sent("response_url")[-1]
+    assert reply["replace_original"] and "Mia :star-struck: Awesome" in json.dumps(reply["blocks"])
+    act(menus[1]["action_id"], f"{rid}|{kid['pid']}|")                   # Clear
+    assert recipes.get(alex, rid)["ratings"] == []
+
+    act("cook_next", buttons["cook_next"]["value"])
+    assert "Added to Cook next" in slack.sent("chat.postEphemeral")[-1]["text"]
+    run({"kind": "slash", "team": TEAM, "channel": "D1", "user": "U1", "text": "cooknext",
+         "response_url": "https://hooks.slack.com/x"})
+    assert "1. <" in json.dumps(slack.sent("response_url")[-1]["blocks"])
+    act("cook_next", buttons["cook_next"]["value"])
+    assert "Removed from Cook next" in slack.sent("chat.postEphemeral")[-1]["text"]
+    run({"kind": "slash", "team": TEAM, "channel": "D1", "user": "U1", "text": "search espresso",
+         "response_url": "https://hooks.slack.com/x"})
+    assert f"/recipes/{rid}|" in json.dumps(slack.sent("response_url")[-1]["blocks"])
+    from recipeagent.domain import search
+
+    assert search.cook_next(alex, cbid) == []
+
+
+def test_ingress_passes_select_menu_values_from_ephemeral_messages(slack):
+    payload = {"type": "block_actions", "team": {"id": TEAM}, "user": {"id": "U1"},
+               "container": {"type": "message", "message_ts": "7.7", "channel_id": "D1", "is_ephemeral": True,
+                             "thread_ts": "5.5"},
+               "response_url": "https://hooks.slack.com/y",
+               "actions": [{"action_id": "rate_pick:p_1", "type": "static_select", "action_ts": "10",
+                            "selected_option": {"value": "r_1|p_1|good"}}]}
+    body = urllib.parse.urlencode({"payload": json.dumps(payload)})
+    slack_ingress.handler(signed(body, "application/x-www-form-urlencoded"), None)
+    sent = slack_ingress.SENT[-1]
+    assert (sent["value"], sent["channel"], sent["thread_ts"]) == ("r_1|p_1|good", "D1", "5.5")

@@ -3,7 +3,7 @@
 Endpoints: "mantle" (Claude in Amazon Bedrock, Messages API, AnthropicBedrockMantle) or "runtime" (bedrock-runtime,
 AnthropicBedrock) for models only served there. Credentials come from the Lambda role (SigV4).
 A role's fallbacks are tried, in order, when its model is unavailable to the account or declines (refusal).
-Tests set `FAKE` to a function (role, system, content) → dict.
+Tests set `FAKE` to a function (role, system, content) → dict, or `FAKE_ROLES[role]` for one role (checked first).
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from importlib import resources
 
 log = logging.getLogger()
 FAKE = None
+FAKE_ROLES: dict = {}
 
 
 class ModelError(Exception):
@@ -63,8 +64,8 @@ def cost(model: str, tin: int, tout: int) -> float:
 
 def structured(role: str, system: str, content: list[dict], schema: dict) -> Result:
     """Run `role` and return JSON matching `schema` (structured outputs). Raises ModelError."""
-    if FAKE is not None:
-        return Result(FAKE(role, system, content), "fake", 0, 0, 0.0, 0)
+    if fake := FAKE_ROLES.get(role) or FAKE:
+        return Result(fake(role, system, content), "fake", 0, 0, 0.0, 0)
     import anthropic
 
     cfg = config()

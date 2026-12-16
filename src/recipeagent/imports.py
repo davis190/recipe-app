@@ -302,6 +302,9 @@ def run(job_id: str) -> dict:
         if src.ground_on_transcript:
             grounding += "\n" + (res.data.get("transcript") or "")
         saved = [_save_recipe(actor, j, d, src, grounding, res, len(drafts)) for d in drafts[:10]]
+        _stage(j, "tagging")
+        for r in saved:
+            _organize(actor, j["cbid"], r)
         j |= {"status": "done", "recipes": saved, "model": res.model, "usd": round(res.cost_usd, 4)}
     except (fetch.FetchError, llm.ModelError, DomainError) as e:
         j |= {"status": "failed", "error": str(e)}
@@ -320,6 +323,20 @@ def run(job_id: str) -> dict:
         except Exception:
             log.exception("slack notify failed")       # the import itself succeeded or failed already
     return public(j)
+
+
+def _organize(actor: dict, cbid: str, r: dict) -> None:
+    """After saving: tags for the cookbook, and a note if it looks like a recipe the person already has."""
+    from recipeagent.domain import search, tags
+
+    try:
+        r["tags"] = len(tags.autotag(r["rid"], cbid, actor["pid"]))
+        m = db.data().get(f"RECIPE#{r['rid']}", "META")
+        if similar := search.find_similar(actor, m["title"], m.get("fp") or [], r["rid"]):
+            recipes.set_similar(r["rid"], similar)
+            r["similar"] = similar
+    except Exception:
+        log.exception("organize failed")          # the recipe is saved either way
 
 
 def _save_recipe(actor: dict, j: dict, d: dict, src: Source, grounding: str, res: llm.Result, n: int) -> dict:

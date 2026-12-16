@@ -23,7 +23,15 @@ export interface SourceMeta {
   posted_at?: string | null; duration_s?: number; pages?: number;
   image?: string | null; creator?: { name: string | null; handle: string | null }; imported_at?: string;
 }
-export interface RecipeSummary { rid: string; title: string; image?: string | null; source: SourceMeta; total_min?: number | null }
+export type RatingValue = "awesome" | "good" | "meh" | "bad";
+export interface RatingChip { pid: string; name: string; value: RatingValue; you: boolean; rated_by?: string }
+export interface Rater { pid: string; name: string; you: boolean }
+export interface TagRef { slug: string; name: string }
+export interface Tag extends TagRef { source: "ai" | "person"; count?: number }
+export interface RecipeSummary {
+  rid: string; title: string; image?: string | null; source: SourceMeta; total_min?: number | null;
+  ratings?: RatingChip[]; cookbooks?: { cbid: string; name: string; tags: TagRef[]; next?: number | null }[];
+}
 export interface UploadSlot { key: string; name: string; url: string; fields: Record<string, string> }
 export interface ImportJob { id: string; status: "queued" | "running" | "done" | "failed"; error?: string | null; stage?: string | null; kind?: string;
   recipes?: { rid: string; title: string; review: number }[] | null }
@@ -47,6 +55,7 @@ export interface RecipeResponse {
   meta: { title: string; owner: string; main: number; versions: number; source: SourceMeta; image?: string | null; created_at: string;
     media: { type: string; url: string }[] };
   version: { n: number; kind: string; revision: number };
-  role: Role; is_owner: boolean; cookbooks: { cbid: string; name: string; role: Role }[];
+  role: Role; is_owner: boolean; cookbooks: { cbid: string; name: string; role: Role; tags: TagRef[]; cook_next: boolean }[];
+  ratings: RatingChip[]; raters: Rater[]; similar: { rid: string; title: string }[];
   view: RecipeView;
 }

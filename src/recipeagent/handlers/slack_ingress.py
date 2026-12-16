@@ -85,14 +85,18 @@ def handle_interaction(payload: dict, team_id: str) -> dict:
     team = (payload.get("team") or {}).get("id") or (payload.get("user") or {}).get("team_id")
     if team != team_id:
         return _resp(200)
-    channel = (payload.get("channel") or {}).get("id") or (payload.get("container") or {}).get("channel_id")
-    message = payload.get("message") or {}
+    container = payload.get("container") or {}
+    channel = (payload.get("channel") or {}).get("id") or container.get("channel_id")
+    message = payload.get("message") or {}            # absent for ephemeral messages: fall back to the container
+    msg_ts = message.get("ts") or container.get("message_ts")
+    thread_ts = message.get("thread_ts") or container.get("thread_ts") or msg_ts
     for a in payload.get("actions") or []:
         if a.get("action_id") == "open_recipe":          # a link button: nothing to do
             continue
+        value = a.get("value") if "value" in a else (a.get("selected_option") or {}).get("value")
         msg = {"kind": "action", "team": team, "channel": channel, "user": (payload.get("user") or {}).get("id"),
-               "action_id": a.get("action_id"), "value": a.get("value"), "message_ts": message.get("ts"),
-               "thread_ts": message.get("thread_ts") or message.get("ts"), "response_url": payload.get("response_url")}
+               "action_id": a.get("action_id"), "value": value, "message_ts": msg_ts, "thread_ts": thread_ts,
+               "response_url": payload.get("response_url")}
         out = _enqueue(msg, f"{team}:{channel}", f"action:{a.get('action_ts')}:{a.get('action_id')}")
         if out["statusCode"] != 200:
             return out

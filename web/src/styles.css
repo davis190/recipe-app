@@ -124,3 +124,31 @@ textarea { font: inherit; color: inherit; background: var(--card); border: 1px s
 .media { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
 .media img { width: 160px; height: 160px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
 .media video { width: min(100%, 360px); border-radius: 8px; background: #000; }
+
+/* phase 5: tags, ratings, filters, cook next */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px; }
+.tageditor .tags { padding: 0; margin-bottom: 6px; }
+.tageditor input { padding: 6px 10px; }
+.tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--ink); display: inline-flex; align-items: center; gap: 2px; }
+.tag.next { background: color-mix(in srgb, var(--card) 70%, #c98a2b); }
+.tag .x { background: none; border: 0; cursor: pointer; color: var(--muted); padding: 0 0 0 4px; font-size: 14px; line-height: 1; }
+.tag .x:hover { color: var(--danger); }
+.pad { padding: 0 12px; }
+.rchips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.rchip { font-size: 12px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+.rchip.r-awesome { border-color: #3d9a5b; }
+.rchip.r-bad { border-color: var(--danger); }
+.filters { display: grid; gap: 8px; }
+.filters input[type="search"] { width: 100%; box-sizing: border-box; }
+.filters select { padding: 7px 10px; }
+.nextlist { margin: 0; padding-left: 22px; }
+.nextlist .member { display: list-item; }
+.nextlist .member > * { margin-right: 6px; }
+details.card summary { cursor: pointer; list-style: none; }
+details.card summary::-webkit-details-marker { display: none; }
+details.card[open] summary { margin-bottom: 8px; }
+h2.inline { display: inline; }
+.link.left { text-align: left; color: var(--ink); }
+.cbentry .full { margin-top: 2px; }
+@media (max-width: 560px) { .seg button { padding: 7px 8px; font-size: 13px; } }

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from recipeagent.settings import get_settings
 
 SOURCE_LABEL = {"text": "Pasted text", "photo": "From photos", "pdf": "From a PDF", "video": "From a video"}
@@ -33,7 +35,13 @@ def _source_line(meta: dict, view: dict) -> str:
     return " · ".join(parts)
 
 
-def card(rid: str, meta: dict, view: dict, table_file_id: str | None) -> list[dict]:
+RATING_LABEL = {"awesome": "Awesome", "good": "Good", "meh": "Meh", "bad": "Bad"}
+RATING_EMOJI = {"awesome": ":star-struck:", "good": ":slightly_smiling_face:", "meh": ":neutral_face:",
+                "bad": ":face_with_diagonal_mouth:"}
+
+
+def card(rid: str, meta: dict, view: dict, table_file_id: str | None, *, cbid: str | None = None,
+         tags: list[dict] | None = None, cook_next: bool = False, similar: list[dict] | None = None) -> list[dict]:
     blocks: list[dict] = [
         {"type": "header", "text": {"type": "plain_text", "text": view["title"][:150], "emoji": True}},
         {"type": "context", "elements": [{"type": "mrkdwn", "text": _source_line(meta, view)}]},
@@ -47,15 +55,65 @@ def card(rid: str, meta: dict, view: dict, table_file_id: str | None) -> list[di
         notes.append(":mag: Read from an image or video — double-check amounts against the original.")
     if n := len(view["review"]):
         notes.append(f":warning: {n} thing{'s' if n > 1 else ''} to review — fix {'them' if n > 1 else 'it'} on the web.")
+    if similar:
+        links = ", ".join(f"<{recipe_url(x['rid'])}|{esc(x['title'])}>" for x in similar[:3])
+        notes.append(f":repeat: Looks like one you already have: {links}")
     if notes:
         blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": "\n".join(notes)}]})
-    blocks.append({"type": "actions", "elements": [
+    if tags or cook_next:
+        line = " ".join(f"`{esc(t['name'])}`" for t in tags or [])
+        if cook_next:
+            line = f":pushpin: Cook next  {line}".strip()
+        blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": line}]})
+    elements = [
         {"type": "button", "text": {"type": "plain_text", "text": "Open recipe"}, "url": recipe_url(rid),
          "action_id": "open_recipe", "style": "primary"},
         {"type": "button", "text": {"type": "plain_text", "text": "Ingredients & steps"}, "action_id": "show_list",
          "value": rid},
-    ]})
+        {"type": "button", "text": {"type": "plain_text", "text": "Rate"}, "action_id": "rate", "value": rid},
+    ]
+    if cbid:
+        elements.append({"type": "button", "text": {"type": "plain_text", "text": "Cook next"},
+                         "action_id": "cook_next", "value": json.dumps({"rid": rid, "cbid": cbid})})
+    blocks.append({"type": "actions", "elements": elements})
     return blocks
+
+
+def rate_picker(rid: str, title: str, raters: list[dict], current: dict[str, str]) -> list[dict]:
+    """Ephemeral: one menu per person the clicker can rate for (themselves + household; at most 20)."""
+    rows = []
+    for p in raters[:20]:
+        who = "You" if p["you"] else esc(p["name"])
+        sel = {"type": "static_select", "action_id": f"rate_pick:{p['pid']}",
+               "placeholder": {"type": "plain_text", "text": "Rate…"},
+               "options": [{"text": {"type": "plain_text", "text": RATING_LABEL[v]}, "value": f"{rid}|{p['pid']}|{v}"}
+                           for v in RATING_LABEL] + [{"text": {"type": "plain_text", "text": "Clear"},
+                                                      "value": f"{rid}|{p['pid']}|"}]}
+        if v := current.get(p["pid"]):
+            sel["initial_option"] = next(o for o in sel["options"] if o["value"].endswith(f"|{v}"))
+        rows.append({"type": "section", "text": {"type": "mrkdwn", "text": f"*{who}*"}, "accessory": sel})
+    return [{"type": "section", "text": {"type": "mrkdwn", "text": f"Rate *{esc(title)}*"}}, *rows]
+
+
+def ratings_line(chips: list[dict]) -> str:
+    return " · ".join(f"{'You' if c['you'] else esc(c['name'])} {RATING_EMOJI[c['value']]} "
+                      f"{RATING_LABEL[c['value']]}" for c in chips)
+
+
+def recipe_list(title: str, rows: list[dict], *, numbered: bool = False) -> list[dict]:
+    """Search results / cook next: a short list of links."""
+    if not rows:
+        return [{"type": "section", "text": {"type": "mrkdwn", "text": f"{title}: nothing yet."}}]
+    lines = []
+    for n, r in enumerate(rows[:15], 1):
+        bits = [f"<{recipe_url(r['rid'])}|{esc(r['title'])}>"]
+        if r.get("total_min"):
+            bits.append(f"{r['total_min']} min")
+        if r.get("ratings"):
+            bits.append(ratings_line(r["ratings"][:3]))
+        lines.append(f"{f'{n}.' if numbered else '•'} " + " · ".join(bits))
+    more = f"\n_…and {len(rows) - 15} more on the web._" if len(rows) > 15 else ""
+    return [{"type": "section", "text": {"type": "mrkdwn", "text": f"*{esc(title)}*\n" + "\n".join(lines) + more}}]
 
 
 def ingredients_text(view: dict) -> str:

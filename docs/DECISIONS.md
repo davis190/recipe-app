@@ -116,3 +116,16 @@ SQS FIFO per thread, Cognito + Google with a PKCE SPA on S3/CloudFront, evals ha
 | Processing | Ingress claims the event in the events table, enqueues to SQS FIFO (group = channel), acks; worker (2 min) handles messages, buttons and `/recipe`; imports still run in the import worker, which posts the card | Slack's 3 s ack; the same import path as the web |
 | Alerts | SNS ops topic → ops-notifier Lambda → `slack/ops_channel` (logged only until set) | Owner: alerts post to Slack |
 | Not yet | Ratings, tags, cook next, search, feedback/variations, grocery list buttons | Arrive with phases 5–7 |
+
+## Phase 5 — Organize (2026-12-16)
+| Topic | Decision | Why |
+|---|---|---|
+| Tagger | Sonnet 4.6 (effort low) picks up to 6 tags from the cookbook's tags, reusing them; code accepts at most 2 new per recipe (4 while the cookbook has < 10 tags), needs a reason for each new one, and never makes "cook next". ~1–2 s, ~$0.003 | SPEC §7; reuse is enforced in code, not left to the model |
+| When it runs | In the import worker after an import (the job is "done" only after tagging), and when a recipe is added to another cookbook (async invoke of the import worker). Best effort: failures or the spend cap leave it untagged. Once a person sets a recipe's tags in a cookbook, the AI never touches them there | The web API has no Bedrock access and stays fast |
+| Tag edits | Editors add/remove per recipe, rename (onto an existing name = merge) and delete per cookbook; viewers see them | SPEC §2 |
+| Cook next | A position on the cookbook entry (`next`), editors add/remove/reorder; `/recipe cooknext` lists it | Built-in, not a tag (SPEC §7) |
+| Ratings | Stored per (version, person) on the recipe, mirrored as `{pid: value}` on each cookbook entry for listings/search; visibility computed per viewer in `ratings.py` (household; members of a shared cookbook; their families only with `show_family_ratings`) | SPEC §7. Listings use the cookbook being viewed, which can only show fewer ratings than the recipe page, never more |
+| Search (spec §10 said S3 Vectors) | Word search (every word must match title, tags, ingredient words, creator or site; plural-insensitive, prefix) + filters (tag, cook next, rating, total time, creator, platform) over the entries of the caller's cookbooks | At family scale this is milliseconds with zero idle cost and nothing to keep in sync. Semantic search ("something quick with chicken thighs") comes with the assistant, where S3 Vectors earns its keep |
+| Dedupe | Same URL is asked before importing (phase 2). After an import, ingredient-set + title similarity flags "looks like one you already have" on the recipe and the Slack card; nothing is merged or blocked | People keep variants on purpose |
+| Slack | Card shows tags and has *Rate* (an ephemeral picker for you and your household) and *Cook next* (toggle); `/recipe search <words>`, `/recipe cooknext` | SPEC §3.1 |
+| Account merges | Ratings and recipe ownership move with a merged solo account (newer rating wins) | Found while adding ratings |

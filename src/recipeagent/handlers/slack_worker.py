@@ -16,7 +16,7 @@ import re
 import uuid
 
 from recipeagent import blobs, imports, usage
-from recipeagent.domain import ids, recipes, render
+from recipeagent.domain import ids, ratings, recipes, render, search, tags
 from recipeagent.domain.errors import DomainError, Forbidden
 from recipeagent.ingest import media
 from recipeagent.settings import get_settings
@@ -133,6 +133,32 @@ def on_action(m: dict) -> None:
             for part in blocks.chunks(blocks.ingredients_text(view) + "\n\n" + blocks.method_text(view)):
                 api.post(m["channel"], part, thread_ts=m["thread_ts"],
                          blocks=[{"type": "section", "text": {"type": "mrkdwn", "text": part}}])
+        elif m["action_id"] == "rate":
+            r = recipes.get(person, m["value"])
+            current = {c["pid"]: c["value"] for c in r["ratings"]}
+            api.ephemeral(m["channel"], m["user"], f"Rate {r['meta']['title']}", thread_ts=m["thread_ts"],
+                          blocks=blocks.rate_picker(m["value"], r["meta"]["title"], r["raters"], current))
+        elif m["action_id"].startswith("rate_pick:"):
+            rid, pid, value = (m["value"] or "||").split("|", 2)
+            ratings.rate(person, rid, pid, value or None)
+            r = recipes.get(person, rid)
+            current = {c["pid"]: c["value"] for c in r["ratings"]}
+            if m.get("response_url"):
+                api.respond(m["response_url"], "Saved.", replace=True, blocks=[
+                    *blocks.rate_picker(rid, r["meta"]["title"], r["raters"], current),
+                    {"type": "context", "elements": [{"type": "mrkdwn", "text": ":white_check_mark: Saved. "
+                                                      + (blocks.ratings_line(r["ratings"]) or "No ratings yet.")}]}])
+        elif m["action_id"] == "cook_next":
+            p = json.loads(m["value"] or "{}")
+            r = recipes.get(person, p["rid"])
+            entry = next((c for c in r["cookbooks"] if c["cbid"] == p["cbid"]), None)
+            if not entry:
+                raise Forbidden("That recipe isn't in a cookbook you can see.")
+            on = not entry["cook_next"]
+            tags.set_cook_next(person, p["cbid"], p["rid"], on)
+            api.ephemeral(m["channel"], m["user"], (f":pushpin: Added to Cook next in “{entry['name']}”." if on else
+                                                    f"Removed from Cook next in “{entry['name']}”."),
+                          thread_ts=m["thread_ts"])
         elif m["action_id"] == "import_anyway":
             p = json.loads(m["value"] or "{}")
             msg = {"team": m["team"], "channel": m["channel"], "ts": m["thread_ts"]}
@@ -166,6 +192,23 @@ def on_slash(m: dict) -> None:
         elif cmd == "unlink":
             name = links.unlink(m["team"], m["channel"], person)
             say(f"Unlinked from “{name}”." if name else "This channel isn't linked to a cookbook.")
+        elif cmd in ("search", "find"):
+            if not arg:
+                say("Usage: `/recipe search <words>` — e.g. `/recipe search chicken thighs`")
+                return
+            rows = search.search(person, {"q": arg})
+            api.respond(m["response_url"], f"Recipes matching “{arg}”",
+                        blocks=blocks.recipe_list(f"Recipes matching “{arg}”", rows))
+        elif cmd in ("cooknext", "next"):
+            cbid = links.cookbook_for(m["team"], m["channel"], person)
+            if not cbid:
+                say("This channel isn't linked to a cookbook. Try it in a DM with me, or `/recipe link <cookbook>`.")
+                return
+            from recipeagent.domain import cookbooks
+
+            name = cookbooks.get(cbid)["name"]
+            api.respond(m["response_url"], f"Cook next in {name}",
+                        blocks=blocks.recipe_list(f"Cook next in “{name}”", search.cook_next(person, cbid), numbered=True))
         elif cmd == "status":
             if m["channel"].startswith("D"):
                 where = "Recipes you send here go to your “My recipes”."
@@ -178,7 +221,8 @@ def on_slash(m: dict) -> None:
             u = usage.today(person["pid"])
             say(f"{where}\nYou're signed in as {person['email']}. Imports today: {u['imports']} of {u['imports_limit']}.")
         else:
-            say(help_text() + "\n\nCommands: `/recipe link <cookbook>` · `/recipe unlink` · `/recipe status` · `/recipe help`")
+            say(help_text() + "\n\nCommands: `/recipe search <words>` · `/recipe cooknext` · `/recipe link <cookbook>` · "
+                "`/recipe unlink` · `/recipe status` · `/recipe help`")
     except DomainError as e:
         say(str(e))
 

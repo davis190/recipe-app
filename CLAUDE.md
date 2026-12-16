@@ -1,7 +1,7 @@
 # recipeagent — Developer Guide
 
 Recipe agent: import recipes from anywhere into one structured format (tabular steps, tags, per-person ratings,
-variations). Web at recipes.claytondavis.dev (Google sign-in, open sign-up); Slack bot later. Product spec:
+variations). Web at recipes.claytondavis.dev (Google sign-in, open sign-up); Slack bot (`slack/manifest.yaml`). Product spec:
 `docs/SPEC.md`. Decisions: `docs/DECISIONS.md`. Sister project (same stack): `../cholesterol-app` (healthagent).
 
 ## The repo is public — no AWS account ids in git
@@ -15,16 +15,17 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
   - `domain/` — deterministic rules, no model: `people.py` (people, logins, households, attach-login, merge),
     `cookbooks.py` (cookbooks, roles, sharing, invites, show_family_ratings), `access.py` (role checks),
     `ids.py`, `errors.py` (DomainError → HTTP status), `recipes.py` (recipes in several cookbooks, versions,
-    corrections), `schema.py` (extraction JSON schema + `normalize`: grounding, provenance, derived values, review
+    corrections), `tags.py` (tags per cookbook, the AI tagger's rules, cook next), `ratings.py` (ratings +
+    who sees them), `search.py` (word search + filters), `dedupe.py` (looks-like-the-same-dish), `schema.py` (extraction JSON schema + `normalize`: grounding, provenance, derived values, review
     list), `table.py` (tabular layout from the step graph), `units.py` (all unit math), `render.py` (display view)
   - `imports.py` (import jobs: Source → extract → normalize → save + keep media), `ingest/` (`fetch.py`
     SSRF-safe fetch, `html.py` JSON-LD + readable text, `media.py` uploads + type checks, `pdf.py`, `video.py`
     ffmpeg stills, `transcribe.py`, `social.py` yt-dlp), `blobs.py` (S3 + in-memory twin), `llm.py` (Claude on Bedrock, structured output, fallbacks; `FAKE` in tests),
-    `usage.py` (daily limits), `config/models.json` (the only place model ids live), `prompts/extract.md`
+    `usage.py` (daily limits), `config/models.json` (the only place model ids live), `prompts/` (extract, tag)
   - `slack/` — `api.py` (Web API client; `FAKE` in tests), `verify.py`, `links.py` (Slack user ↔ person by email,
     channel ↔ cookbook), `blocks.py` (cards), `render.py` (table PNG), `notify.py` (import results → thread)
-  - `handlers/` — Lambda entry points: `web_api` (routes listed in its docstring), `import_worker` (runs import
-    jobs; ffmpeg layer, 15 min), `slack_ingress` (verify + ack + enqueue), `slack_worker` (messages, buttons,
+  - `handlers/` — Lambda entry points: `web_api` (routes listed in its docstring), `import_worker` (import jobs and
+    autotagging — the only Lambda with Bedrock; ffmpeg layer, 15 min), `slack_ingress` (verify + ack + enqueue), `slack_worker` (messages, buttons,
     `/recipe`), `ops_notifier` (SNS → Slack ops channel), `cognito_google` (custom
     resource: Google IdP from SSM), `site_deployer` (custom resource: publish the SPA zip)
   - `db.py` — DynamoDB + identical in-memory twin (`put_new`, `put_if_revision`, `update_if` are the only

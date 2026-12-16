@@ -72,10 +72,12 @@ def post(channel: str, text: str, *, thread_ts: str | None = None, blocks: list 
     return call("chat.postMessage", **payload)
 
 
-def ephemeral(channel: str, user: str, text: str, thread_ts: str | None = None) -> None:
+def ephemeral(channel: str, user: str, text: str, thread_ts: str | None = None, blocks: list | None = None) -> None:
     payload = {"channel": channel, "user": user, "text": text}
     if thread_ts:
         payload["thread_ts"] = thread_ts
+    if blocks:
+        payload["blocks"] = blocks
     call("chat.postEphemeral", **payload)
 
 
@@ -87,14 +89,18 @@ def react(channel: str, ts: str, name: str, *, remove: bool = False) -> None:
             log.info(json.dumps({"event": "reaction_failed", "code": e.code}))
 
 
-def respond(response_url: str, text: str, *, ephemeral_: bool = True) -> None:
+def respond(response_url: str, text: str, *, ephemeral_: bool = True, blocks: list | None = None,
+            replace: bool = False) -> None:
     """Reply to a slash command or button via its response_url (only hooks.slack.com)."""
     if not response_url.startswith("https://hooks.slack.com/"):
         raise SlackError("bad response_url", "bad_response_url")
     if FAKE is not None:
-        FAKE.call("response_url", {"text": text})
+        FAKE.call("response_url", {"text": text, "blocks": blocks, "replace_original": replace})
         return
-    body = json.dumps({"response_type": "ephemeral" if ephemeral_ else "in_channel", "text": text}).encode()
+    msg = {"response_type": "ephemeral" if ephemeral_ else "in_channel", "text": text, "replace_original": replace}
+    if blocks:
+        msg["blocks"] = blocks
+    body = json.dumps(msg).encode()
     req = urllib.request.Request(response_url, data=body, method="POST",  # noqa: S310 — checked above
                                  headers={"Content-Type": "application/json"})
     urllib.request.urlopen(req, timeout=10).read()  # noqa: S310

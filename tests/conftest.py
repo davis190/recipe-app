@@ -8,6 +8,14 @@ for k in ("DATA_TABLE", "EVENTS_TABLE", "DATA_BUCKET"):
 
 
 @pytest.fixture(autouse=True)
+def no_tagger(monkeypatch):
+    """The tagger runs after every import; tests that aren't about tags get no tags (and no model call)."""
+    from recipeagent import llm
+
+    monkeypatch.setattr(llm, "FAKE_ROLES", {"tagger": lambda *a: {"tags": []}})
+
+
+@pytest.fixture(autouse=True)
 def fresh_db():
     from recipeagent import blobs, db
 

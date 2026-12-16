@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import Filters, { NO_FILTERS, isFiltered, toQuery, type FilterState } from "../components/Filters";
 import ImportBox from "../components/ImportBox";
+import RecipeCard from "../components/RecipeCard";
 import { api } from "../lib/api";
-import type { CookbookDetail, Me, RecipeSummary, Role } from "../lib/types";
+import type { CookbookDetail, Me, RecipeSummary, Role, Tag } from "../lib/types";
 import { useAction, useLoad } from "../lib/useLoad";
 
 const json = (method: string, body?: unknown) => ({ method, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -12,7 +14,10 @@ export default function Cookbook() {
   const nav = useNavigate();
   const { data, error, reload, setData } = useLoad<CookbookDetail>(`/cookbooks/${cbid}`);
   const me = useLoad<Me>("/me");
-  const list = useLoad<{ recipes: RecipeSummary[] }>(`/cookbooks/${cbid}/recipes`);
+  const [filters, setFilters] = useState<FilterState>(NO_FILTERS);
+  const list = useLoad<{ recipes: RecipeSummary[] }>(`/cookbooks/${cbid}/recipes${toQuery(filters)}`);
+  const tagList = useLoad<{ tags: Tag[] }>(`/cookbooks/${cbid}/tags`);
+  const next = useLoad<{ recipes: RecipeSummary[] }>(`/cookbooks/${cbid}/cook-next`);
   const act = useAction();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("viewer");
@@ -23,6 +28,27 @@ export default function Cookbook() {
   if (!data || !me.data) return <div className="page"><p className="muted">Loading…</p></div>;
   const { cookbook, members, invites } = data;
   const isOwner = cookbook.role === "owner";
+  const canEdit = cookbook.role !== "viewer";
+  const refresh = () => { list.reload(); tagList.reload(); next.reload(); };
+  const move = (rid: string, by: number) => {
+    const order = (next.data?.recipes || []).map((r) => r.rid);
+    const i = order.indexOf(rid);
+    const j = i + by;
+    if (i < 0 || j < 0 || j >= order.length) return;
+    [order[i], order[j]] = [order[j], order[i]];
+    act.run(async () => { next.setData(await api(`/cookbooks/${cbid}/cook-next`, json("PUT", { order }))); });
+  };
+  const unqueue = (rid: string) => act.run(async () => {
+    await api(`/cookbooks/${cbid}/recipes/${rid}/cook-next`, json("PUT", { on: false }));
+    refresh();
+  });
+  const renameTag = (slug: string, old: string) => {
+    const name = prompt(`Rename “${old}” to (an existing tag's name merges them):`, old);
+    if (name && name.trim() && name.trim() !== old) act.run(async () => { await api(`/cookbooks/${cbid}/tags/${slug}`, json("PATCH", { name })); refresh(); });
+  };
+  const deleteTag = (slug: string, name: string) => {
+    if (confirm(`Delete the tag “${name}” from every recipe in this cookbook?`)) act.run(async () => { await api(`/cookbooks/${cbid}/tags/${slug}`, json("DELETE")); refresh(); });
+  };
   const myPid = me.data.person.pid;
 
   const share = async (e: React.FormEvent) => {
@@ -64,23 +90,55 @@ export default function Cookbook() {
         </form>
       )}
 
-      {cookbook.role !== "viewer" && <ImportBox cbid={cbid!} onDone={list.reload} />}
+      {canEdit && <ImportBox cbid={cbid!} onDone={refresh} />}
 
+      {!isFiltered(filters) && next.data && next.data.recipes.length > 0 && (
+        <section className="card">
+          <h2>📌 Cook next</h2>
+          <ol className="nextlist">
+            {next.data.recipes.map((r, i, all) => (
+              <li key={r.rid} className="member">
+                <Link className="grow" to={`/recipes/${r.rid}`}>{r.title}</Link>
+                {r.total_min ? <span className="muted small">{r.total_min} min</span> : null}
+                {canEdit && <>
+                  <button className="link" disabled={act.busy || i === 0} onClick={() => move(r.rid, -1)} aria-label={`Move ${r.title} up`}>↑</button>
+                  <button className="link" disabled={act.busy || i === all.length - 1} onClick={() => move(r.rid, 1)} aria-label={`Move ${r.title} down`}>↓</button>
+                  <button className="link" disabled={act.busy} onClick={() => unqueue(r.rid)} aria-label={`Remove ${r.title} from cook next`}>✕</button>
+                </>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      {(isFiltered(filters) || (list.data && list.data.recipes.length > 0)) && (
+        <Filters value={filters} onChange={setFilters} tags={tagList.data?.tags} myPid={myPid} />
+      )}
+      {list.error && <p className="error">{list.error}</p>}
       {list.data && list.data.recipes.length === 0 && (
-        <section className="card empty"><p className="muted">No recipes yet{cookbook.role !== "viewer" ? " — paste a link or recipe text above" : ""}.</p></section>
+        <section className="card empty"><p className="muted">{isFiltered(filters) ? "No recipes match." : `No recipes yet${canEdit ? " — paste a link or recipe text above" : ""}.`}</p></section>
       )}
       {list.data && list.data.recipes.length > 0 && (
         <ul className="cards recipes">
-          {list.data.recipes.map((r) => (
-            <li key={r.rid}>
-              <Link to={`/recipes/${r.rid}`} className="card rcard">
-                {r.image ? <img src={r.image} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <div className="noimg" aria-hidden />}
-                <span className="cb-name">{r.title}</span>
-                <span className="muted small">{[r.source.creator?.name || r.source.site, r.total_min ? `${r.total_min} min` : null].filter(Boolean).join(" · ")}</span>
-              </Link>
-            </li>
-          ))}
+          {list.data.recipes.map((r) => <li key={r.rid}><RecipeCard r={r} cbid={cbid} /></li>)}
         </ul>
+      )}
+
+      {canEdit && tagList.data && tagList.data.tags.length > 0 && (
+        <details className="card">
+          <summary><h2 className="inline">Tags</h2> <span className="muted small">{tagList.data.tags.length} in this cookbook</span></summary>
+          <ul className="list">
+            {tagList.data.tags.map((t) => (
+              <li key={t.slug} className="member">
+                <button className="link grow left" onClick={() => setFilters({ ...NO_FILTERS, tag: t.slug })}>{t.name}</button>
+                <span className="muted small">{t.count} · {t.source === "ai" ? "added by AI" : "added by a person"}</span>
+                <button className="link" disabled={act.busy} onClick={() => renameTag(t.slug, t.name)}>Rename</button>
+                <button className="link danger" disabled={act.busy} onClick={() => deleteTag(t.slug, t.name)}>Delete</button>
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">Renaming a tag to another tag's name merges them. New recipes are tagged automatically using these tags.</p>
+        </details>
       )}
 
       {cookbook.default ? (

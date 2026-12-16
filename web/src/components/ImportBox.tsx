@@ -6,7 +6,7 @@ import { uploadFiles } from "../lib/upload";
 
 const looksLikeUrl = (s: string) => /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(s.trim());
 const STAGE: Record<string, string> = {
-  fetching: "Getting the recipe…", transcribing: "Listening to the video…", reading: "Reading the recipe…",
+  fetching: "Getting the recipe…", transcribing: "Listening to the video…", reading: "Reading the recipe…", tagging: "Tagging…",
 };
 
 /** Paste a link or text, or choose photos / a PDF / a video; polls the import job and opens the recipe. */

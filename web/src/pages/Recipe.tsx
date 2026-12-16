@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { RatingPanel } from "../components/Ratings";
 import RecipeTable from "../components/RecipeTable";
+import TagEditor from "../components/TagEditor";
 import { api } from "../lib/api";
-import type { CookbookSummary, RecipeResponse, ReviewItem } from "../lib/types";
+import type { CookbookSummary, RatingValue, RecipeResponse, ReviewItem, TagRef } from "../lib/types";
 
 const SCALES = [0.5, 1, 2, 3];
 const SOURCE_LABEL: Record<string, string> = { text: "Pasted text", photo: "From photos", pdf: "From a PDF", video: "From a video", url: "Web", social: "Social" };
@@ -70,7 +72,10 @@ export default function Recipe() {
   };
   const addTo = async (cbid: string) => {
     if (!cbid) return;
-    try { setData(await api<RecipeResponse>(`/recipes/${rid}/cookbooks`, { method: "POST", body: JSON.stringify({ cbid }) })); }
+    try {
+      setData(await api<RecipeResponse>(`/recipes/${rid}/cookbooks`, { method: "POST", body: JSON.stringify({ cbid }) }));
+      setTimeout(load, 6000);                       // its tags for that cookbook arrive a few seconds later
+    }
     catch (e) { setError((e as Error).message); }
   };
   const removeFrom = async (cbid: string, name: string) => {
@@ -79,6 +84,21 @@ export default function Recipe() {
     try {
       const r = await api<{ deleted: boolean }>(`/recipes/${rid}/cookbooks/${cbid}`, { method: "DELETE" });
       if (r.deleted || last) nav(`/cookbooks/${cbid}`); else load();
+    } catch (e) { setError((e as Error).message); }
+  };
+  const rate = async (pid: string, value: RatingValue | null) => {
+    setBusy(true);
+    try {
+      const r = await api<{ ratings: RecipeResponse["ratings"] }>(`/recipes/${rid}/ratings/${pid}`, { method: "PUT", body: JSON.stringify({ value }) });
+      setData({ ...data, ratings: r.ratings });
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+  const patchCookbook = (cbid: string, patch: { tags?: TagRef[]; cook_next?: boolean }) =>
+    setData({ ...data, cookbooks: data.cookbooks.map((c) => (c.cbid === cbid ? { ...c, ...patch } : c)) });
+  const toggleNext = async (cbid: string, on: boolean) => {
+    try {
+      await api(`/cookbooks/${cbid}/recipes/${rid}/cook-next`, { method: "PUT", body: JSON.stringify({ on }) });
+      patchCookbook(cbid, { cook_next: on });
     } catch (e) { setError((e as Error).message); }
   };
   const remove = async () => {
@@ -109,6 +129,12 @@ export default function Recipe() {
           </dl>
         </div>
       </header>
+
+      {data.similar.length > 0 && (
+        <p className="readfrom small">Looks like a recipe you already have: {data.similar.map((s, i) => (
+          <span key={s.rid}>{i > 0 && ", "}<Link to={`/recipes/${s.rid}`}>{s.title}</Link></span>
+        ))}</p>
+      )}
 
       {v.read_from && (
         <p className="readfrom small">Read from {READ_FROM[v.read_from]} — double-check amounts against the original below.</p>
@@ -177,16 +203,25 @@ export default function Recipe() {
         </section>
       )}
 
+      <RatingPanel ratings={data.ratings} raters={data.raters} busy={busy} onRate={rate} />
+
       <section className="card">
         <h2>In cookbooks</h2>
         <ul className="list">
           {data.cookbooks.map((c) => (
-            <li key={c.cbid} className="member">
-              <Link className="grow" to={`/cookbooks/${c.cbid}`}>{c.name}</Link>
+            <li key={c.cbid} className="member cbentry">
+              <Link className="grow" to={`/cookbooks/${c.cbid}`}><strong>{c.name}</strong></Link>
+              {c.role !== "viewer" ? (
+                <label className="check small"><input type="checkbox" checked={c.cook_next} onChange={(e) => toggleNext(c.cbid, e.target.checked)} /> 📌 Cook next</label>
+              ) : c.cook_next && <span className="tag next">📌 Cook next</span>}
               {c.role !== "viewer" && <button className="link danger" onClick={() => removeFrom(c.cbid, c.name)}>Remove</button>}
+              <div className="full">
+                <TagEditor cbid={c.cbid} rid={rid!} tags={c.tags} editable={c.role !== "viewer"} onChange={(tags) => patchCookbook(c.cbid, { tags })} />
+              </div>
             </li>
           ))}
         </ul>
+        <p className="muted small">Tags belong to each cookbook. Adding this recipe to another cookbook tags it fresh for that one.</p>
         {addable.length > 0 && (
           <select value="" onChange={(e) => addTo(e.target.value)} aria-label="Add to another cookbook">
             <option value="">Add to another cookbook…</option>

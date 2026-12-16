@@ -14,7 +14,14 @@ Routes (all under /api):
   DELETE /household/members/{pid}
   POST   /household/members/{pid}/login {email}     DELETE /household/members/{pid}/login
   POST   /household/invites/{pid}/accept       POST /household/invites/{pid}/decline
-  GET    /cookbooks/{cb}/recipes
+  GET    /cookbooks/{cb}/recipes?q=&tag=&cook_next=&rated=&max_min=&creator=&platform=   (search.py)
+  GET    /search?…same filters                 across every cookbook the caller is in
+  GET    /cookbooks/{cb}/tags                  POST /cookbooks/{cb}/tags {name}
+  PATCH  /cookbooks/{cb}/tags/{slug} {name}    rename (merges into an existing name)   DELETE …/tags/{slug}
+  PUT    /cookbooks/{cb}/recipes/{rid}/tags {tags: [name]}
+  PUT    /cookbooks/{cb}/recipes/{rid}/cook-next {on}
+  GET    /cookbooks/{cb}/cook-next             PUT /cookbooks/{cb}/cook-next {order: [rid]}
+  PUT    /recipes/{rid}/ratings/{pid} {value: awesome|good|meh|bad|null, version?}
   POST   /uploads {files: [{name, type, size}]}  → presigned S3 POSTs (photos ≤ 10, or one PDF, or one video)
   POST   /imports {cbid, url | text | uploads, force?}   GET /imports/{job}   (runs in the import worker)
   GET    /recipes/{rid}?scale=&units=          view at a scale and unit system (both | us | metric)
@@ -33,7 +40,7 @@ import time
 from urllib.parse import unquote
 
 from recipeagent import imports
-from recipeagent.domain import cookbooks, people, recipes, render
+from recipeagent.domain import cookbooks, people, ratings, recipes, render, search, tags
 from recipeagent.domain.errors import DomainError, Forbidden, Invalid
 
 log = logging.getLogger()
@@ -169,8 +176,56 @@ def _q(e: dict) -> dict:
     return e.get("queryStringParameters") or {}
 
 
-def cb_recipes(p, _e, m):
-    return {"recipes": recipes.list_in(p, m[0])}
+def cb_recipes(p, e, m):
+    return {"recipes": recipes.list_in(p, m[0], _q(e))}
+
+
+def search_all(p, e, _m):
+    return {"recipes": search.search(p, _q(e))}
+
+
+def tag_list(p, _e, m):
+    return {"tags": tags.list_tags(p, m[0])}
+
+
+def tag_create(p, e, m):
+    return tags.create(p, m[0], _body(e).get("name"))
+
+
+def tag_rename(p, e, m):
+    return tags.rename(p, m[0], m[1], _body(e).get("name"))
+
+
+def tag_delete(p, _e, m):
+    tags.delete(p, m[0], m[1])
+    return {"ok": True}
+
+
+def entry_tags(p, e, m):
+    return {"tags": tags.set_tags(p, m[0], m[1], _body(e).get("tags"))}
+
+
+def entry_cook_next(p, e, m):
+    return {"cook_next": tags.set_cook_next(p, m[0], m[1], bool(_body(e).get("on")))}
+
+
+def cook_next_get(p, _e, m):
+    return {"recipes": search.cook_next(p, m[0])}
+
+
+def cook_next_order(p, e, m):
+    tags.reorder(p, m[0], _body(e).get("order"))
+    return cook_next_get(p, e, m)
+
+
+def recipe_rate(p, e, m):
+    b = _body(e)
+    n = b.get("version")
+    if n is not None and not isinstance(n, int):
+        raise Invalid("version must be a number.")
+    ratings.rate(p, m[0], m[1], b.get("value"), n)
+    r = recipes.get(p, m[0])
+    return {"ratings": r["ratings"]}
 
 
 def import_start(p, e, _m):
@@ -205,7 +260,8 @@ def _view(p, rid: str, e: dict) -> dict:
         scale = float(q.get("scale") or 1)
     except ValueError:
         scale = 1.0
-    return {k: r[k] for k in ("rid", "meta", "version", "role", "is_owner", "cookbooks")} | {
+    keys = ("rid", "meta", "version", "role", "is_owner", "cookbooks", "ratings", "raters", "similar")
+    return {k: r[k] for k in keys} | {
         "view": render.view(r["doc"], scale=scale, system=q.get("units") or "both")}
 
 
@@ -238,6 +294,7 @@ def recipe_delete(p, _e, m):
 
 
 _ID = r"([a-z]{1,3}_[0-9a-f]{16})"
+_SLUG = r"([a-z0-9][a-z0-9-]{0,39})"
 ROUTES = [
     ("GET", r"/api/me", me),
     ("PATCH", r"/api/me", me_update),
@@ -258,6 +315,16 @@ ROUTES = [
     ("POST", rf"/api/household/invites/{_ID}/accept", hh_accept),
     ("POST", rf"/api/household/invites/{_ID}/decline", hh_decline),
     ("GET", rf"/api/cookbooks/{_ID}/recipes", cb_recipes),
+    ("GET", r"/api/search", search_all),
+    ("GET", rf"/api/cookbooks/{_ID}/tags", tag_list),
+    ("POST", rf"/api/cookbooks/{_ID}/tags", tag_create),
+    ("PATCH", rf"/api/cookbooks/{_ID}/tags/{_SLUG}", tag_rename),
+    ("DELETE", rf"/api/cookbooks/{_ID}/tags/{_SLUG}", tag_delete),
+    ("PUT", rf"/api/cookbooks/{_ID}/recipes/{_ID}/tags", entry_tags),
+    ("PUT", rf"/api/cookbooks/{_ID}/recipes/{_ID}/cook-next", entry_cook_next),
+    ("GET", rf"/api/cookbooks/{_ID}/cook-next", cook_next_get),
+    ("PUT", rf"/api/cookbooks/{_ID}/cook-next", cook_next_order),
+    ("PUT", rf"/api/recipes/{_ID}/ratings/{_ID}", recipe_rate),
     ("POST", r"/api/uploads", uploads_create),
     ("POST", r"/api/imports", import_start),
     ("GET", rf"/api/imports/{_ID}", import_get),

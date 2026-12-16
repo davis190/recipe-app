@@ -6,6 +6,12 @@
       "endpoint": "runtime",
       "effort": "medium",
       "max_tokens": 32000
+    },
+    "tagger": {
+      "model": "us.anthropic.claude-sonnet-4-6",
+      "endpoint": "runtime",
+      "effort": "low",
+      "max_tokens": 2000
     }
   },
   "fallbacks": {
@@ -15,6 +21,14 @@
         "endpoint": "runtime",
         "effort": "medium",
         "max_tokens": 32000
+      }
+    ],
+    "tagger": [
+      {
+        "model": "us.anthropic.claude-opus-4-6-v1",
+        "endpoint": "runtime",
+        "effort": "low",
+        "max_tokens": 2000
       }
     ]
   },
