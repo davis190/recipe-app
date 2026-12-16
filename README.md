@@ -7,6 +7,6 @@ from healthagent.
 - **Interfaces:** Slack app `recipe-agent` and https://recipes.claytondavis.dev (Google sign-in)
 - **Runtime:** AWS serverless, us-east-1, dedicated account (same stack as `../cholesterol-app`)
 - **Repo:** github.com/davis190/recipe-app
-- **Status:** spec draft. Nothing is built yet.
+- **Status:** phase 1 (web, Google sign-in, people, households, cookbooks). Developer guide: [`CLAUDE.md`](CLAUDE.md)
 
 Spec: [`docs/SPEC.md`](docs/SPEC.md) · Decisions: [`docs/DECISIONS.md`](docs/DECISIONS.md)

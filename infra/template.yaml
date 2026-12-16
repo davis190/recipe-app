@@ -1,0 +1,436 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: recipeagent — recipes from anywhere, one format (phase 1 — web, Google login, people, cookbooks)
+
+# No account ids in this file (the repo is public): ARNs use ${AWS::AccountId}; the ACM cert ARN is read from SSM.
+
+Parameters:
+  Stage:
+    Type: String
+    Default: prod
+  SsmPrefix:
+    Type: String
+    Default: /recipeagent
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 25
+  SiteDomain:
+    Type: String
+    Default: recipes.claytondavis.dev
+  RedirectDomains:
+    Type: CommaDelimitedList
+    Default: recipe.claytondavis.dev,cookbook.claytondavis.dev
+    Description: Extra CloudFront aliases that 301 to SiteDomain (path + query kept)
+  SiteCertificateArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Default: /recipeagent/site/cert_arn
+    Description: SSM parameter holding the ACM cert ARN (us-east-1) covering SiteDomain + RedirectDomains
+  AuthDomainPrefix:
+    Type: String
+    Default: recipes-claytondavis
+    Description: Cognito hosted-login prefix → <prefix>.auth.us-east-1.amazoncognito.com
+  GoogleConfigured:
+    Type: String
+    Default: "no"
+    AllowedValues: ["yes", "no"]
+    Description: Set by the build — "yes" once SSM has web/google_client_id and google-oauth
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Set by the build from SSM ops/alert_email (optional) — budget + alarm emails
+  ArtifactBucket:
+    Type: String
+    Description: Pipeline artifact bucket (holds the built site zip)
+  SiteCodeKey:
+    Type: String
+    Default: ""
+    Description: S3 key of the built web app zip (empty → no publish)
+
+Conditions:
+  HasSite: !Not [!Equals [!Ref SiteCodeKey, ""]]
+  HasGoogle: !Equals [!Ref GoogleConfigured, "yes"]
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures: [arm64]
+    CodeUri: ../src
+    MemorySize: 512
+    Timeout: 30
+    Environment:
+      Variables:
+        STAGE: !Ref Stage
+        SSM_PREFIX: !Ref SsmPrefix
+        DATA_TABLE: !Ref DataTable
+        EVENTS_TABLE: !Ref EventsTable
+        SITE_URL: !Sub https://${SiteDomain}
+
+Resources:
+  # ── storage ────────────────────────────────────────────────────────────────
+  # Canonical records (people, households, cookbooks, recipes…). No TTL. AWS-owned encryption: recipe data
+  # isn't health data, so no customer-managed key (see DECISIONS).
+  DataTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+
+  # Operational: idempotency, rate limits, usage, caches. TTL.
+  EventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+
+  # ── ops ────────────────────────────────────────────────────────────────────
+  OpsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub recipeagent-${Stage}-ops
+
+  OpsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref OpsTopic]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: [budgets.amazonaws.com, cloudwatch.amazonaws.com] }
+            Action: sns:Publish
+            Resource: !Ref OpsTopic
+            Condition: { StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId } }
+
+  OpsEmail:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref OpsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    DependsOn: OpsTopicPolicy
+    Properties:
+      Budget:
+        # Changing notifications replaces the budget, and a replacement can't reuse the name — bump the suffix.
+        BudgetName: !Sub recipeagent-${Stage}-monthly-v1
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref MonthlyBudgetUsd, Unit: USD }
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 50 }
+          Subscribers: [{ SubscriptionType: SNS, Address: !Ref OpsTopic }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 80 }
+          Subscribers: [{ SubscriptionType: SNS, Address: !Ref OpsTopic }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 100 }
+          Subscribers: [{ SubscriptionType: SNS, Address: !Ref OpsTopic }]
+        - Notification: { NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100 }
+          Subscribers: [{ SubscriptionType: SNS, Address: !Ref OpsTopic }]
+
+  WebApiErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub recipeagent-${Stage}-web-api-errors
+      AlarmDescription: Web API Lambda errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref WebApiFunction }]
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OpsTopic]
+
+  # ── auth: Cognito hosted login with Google, open sign-up ──────────────────
+  WebUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub recipeagent-${Stage}-web
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      AdminCreateUserConfig: { AllowAdminCreateUserOnly: false }
+      Schema:
+        - { Name: email, AttributeDataType: String, Mutable: true, Required: true }
+        - { Name: name, AttributeDataType: String, Mutable: true, Required: false }
+
+  # Google client id + secret are SSM SecureStrings (web/google_client_id, google-oauth = {"client_secret": …}),
+  # which CloudFormation can't pass to a Cognito IdP — a custom resource sets the provider up.
+  WebGoogleIdpFunction:
+    Type: AWS::Serverless::Function
+    Condition: HasGoogle
+    Properties:
+      FunctionName: !Sub recipeagent-${Stage}-web-google-idp
+      Handler: recipeagent.handlers.cognito_google.handler
+      MemorySize: 256
+      LoggingConfig: { LogGroup: !Ref WebAuthLogs }
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource:
+                - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/web/google_client_id
+                - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/google-oauth
+            - Effect: Allow
+              Action: [cognito-idp:CreateIdentityProvider, cognito-idp:UpdateIdentityProvider,
+                       cognito-idp:DescribeIdentityProvider, cognito-idp:DeleteIdentityProvider]
+              Resource: !GetAtt WebUserPool.Arn
+
+  WebGoogleIdp:
+    Type: AWS::CloudFormation::CustomResource
+    Condition: HasGoogle
+    Properties:
+      ServiceToken: !GetAtt WebGoogleIdpFunction.Arn
+      UserPoolId: !Ref WebUserPool
+      ClientIdParam: !Sub ${SsmPrefix}/web/google_client_id
+      SecretParam: !Sub ${SsmPrefix}/google-oauth
+      Version: "1"           # bump to re-read the SSM values after rotating the Google secret
+
+  WebUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref WebUserPool
+      ClientName: !Sub recipeagent-${Stage}-web
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email, profile]
+      CallbackURLs:
+        - !Sub "https://${SiteDomain}/auth/callback"
+        - http://localhost:5173/auth/callback
+      LogoutURLs:
+        - !Sub "https://${SiteDomain}/"
+        - http://localhost:5173/
+      # Before Google is configured the client only knows COGNITO (nobody can sign up: no password UI is offered).
+      SupportedIdentityProviders: !If [HasGoogle, [!GetAtt WebGoogleIdp.ProviderName], [COGNITO]]
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      AccessTokenValidity: 1
+      IdTokenValidity: 1
+      RefreshTokenValidity: 30
+      TokenValidityUnits: { AccessToken: hours, IdToken: hours, RefreshToken: days }
+
+  WebUserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !Ref WebUserPool
+      Domain: !Ref AuthDomainPrefix
+
+  # ── API ────────────────────────────────────────────────────────────────────
+  WebApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings: { ThrottlingBurstLimit: 40, ThrottlingRateLimit: 20 }
+      Auth:
+        DefaultAuthorizer: Cognito
+        Authorizers:
+          Cognito:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${WebUserPool}"
+              audience: [!Ref WebUserPoolClient]
+
+  WebApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub recipeagent-${Stage}-web-api
+      Handler: recipeagent.handlers.web_api.handler
+      MemorySize: 1024
+      LoggingConfig: { LogGroup: !Ref WebApiLogs }
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref DataTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref EventsTable }
+      Events:
+        Api:
+          Type: HttpApi
+          Properties: { ApiId: !Ref WebApi, Path: "/api/{proxy+}", Method: ANY }
+
+  # ── site: S3 + CloudFront (OAC), alias domains redirect to SiteDomain ────
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 } }]
+
+  SiteOac:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub recipeagent-${Stage}-site
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  SiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SiteBucket
+      PolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub "${SiteBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${SiteDistribution}"
+
+  # Viewer request: other hostnames → 301 to SiteDomain (path + query kept); client-side routes → index.html.
+  SiteEdge:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub recipeagent-${Stage}-site-edge
+      AutoPublish: true
+      FunctionConfig: { Comment: Redirect alias domains; SPA rewrite, Runtime: cloudfront-js-2.0 }
+      FunctionCode: !Sub |
+        var MAIN = '${SiteDomain}';
+        function qs(q) {
+          var parts = [];
+          for (var k in q) {
+            var v = q[k];
+            if (v.multiValue) { v.multiValue.forEach(function (m) { parts.push(k + '=' + m.value); }); }
+            else { parts.push(v.value === '' ? k : k + '=' + v.value); }
+          }
+          return parts.length ? '?' + parts.join('&') : '';
+        }
+        function handler(event) {
+          var r = event.request;
+          var host = r.headers.host ? r.headers.host.value : MAIN;
+          if (host !== MAIN) {
+            return { statusCode: 301, statusDescription: 'Moved Permanently',
+                     headers: { location: { value: 'https://' + MAIN + r.uri + qs(r.querystring) } } };
+          }
+          if (r.uri.indexOf('.') === -1) { r.uri = '/index.html'; }
+          return r;
+        }
+
+  SiteHeaders:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub recipeagent-${Stage}-site-headers
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            Override: true
+            ContentSecurityPolicy: !Sub "default-src 'self'; connect-src 'self' https://${AuthDomainPrefix}.auth.${AWS::Region}.amazoncognito.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://${AuthDomainPrefix}.auth.${AWS::Region}.amazoncognito.com"
+          ContentTypeOptions: { Override: true }
+          FrameOptions: { FrameOption: DENY, Override: true }
+          ReferrerPolicy: { ReferrerPolicy: strict-origin-when-cross-origin, Override: true }
+          StrictTransportSecurity: { AccessControlMaxAgeSec: 63072000, IncludeSubdomains: true, Override: true }
+
+  SiteDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub recipeagent-${Stage} web
+        Aliases: !Split [",", !Join [",", [!Ref SiteDomain, !Join [",", !Ref RedirectDomains]]]]
+        ViewerCertificate:
+          AcmCertificateArn: !Ref SiteCertificateArn
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        HttpVersion: http2and3
+        PriceClass: PriceClass_100
+        DefaultRootObject: index.html
+        Origins:
+          - Id: site
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            OriginAccessControlId: !Ref SiteOac
+            S3OriginConfig: { OriginAccessIdentity: "" }
+          - Id: api
+            DomainName: !Sub "${WebApi}.execute-api.${AWS::Region}.amazonaws.com"
+            CustomOriginConfig: { OriginProtocolPolicy: https-only, OriginSSLProtocols: [TLSv1.2] }
+        DefaultCacheBehavior:
+          TargetOriginId: site
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6          # CachingOptimized
+          ResponseHeadersPolicyId: !Ref SiteHeaders
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt SiteEdge.FunctionMetadata.FunctionARN
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad     # CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # AllViewerExceptHostHeader
+            ResponseHeadersPolicyId: !Ref SiteHeaders
+
+  SiteDeployerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub recipeagent-${Stage}-site-deployer
+      Handler: recipeagent.handlers.site_deployer.handler
+      Timeout: 300
+      LoggingConfig: { LogGroup: !Ref SiteDeployerLogs }
+      Policies:
+        - S3ReadPolicy: { BucketName: !Ref ArtifactBucket }
+        - S3CrudPolicy: { BucketName: !Ref SiteBucket }
+        - Statement:
+            - Effect: Allow
+              Action: cloudfront:CreateInvalidation
+              Resource: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${SiteDistribution}"
+
+  SiteContent:
+    Type: AWS::CloudFormation::CustomResource
+    Condition: HasSite
+    Properties:
+      ServiceToken: !GetAtt SiteDeployerFunction.Arn
+      SourceBucket: !Ref ArtifactBucket
+      SourceKey: !Ref SiteCodeKey
+      SiteBucket: !Ref SiteBucket
+      DistributionId: !Ref SiteDistribution
+      Config:
+        region: !Ref AWS::Region
+        clientId: !Ref WebUserPoolClient
+        authDomain: !Sub "${AuthDomainPrefix}.auth.${AWS::Region}.amazoncognito.com"
+        google: !Ref GoogleConfigured
+
+  WebAuthLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/web-auth", RetentionInDays: 30 }
+  WebApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/web-api", RetentionInDays: 30 }
+  SiteDeployerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/site-deployer", RetentionInDays: 14 }
+
+Outputs:
+  SiteDistributionDomain:
+    Description: DNS is external — CNAME SiteDomain and each RedirectDomain to this
+    Value: !GetAtt SiteDistribution.DomainName
+  WebAuthDomain:
+    Description: Google OAuth client → authorized JS origin https://<this>, redirect URI https://<this>/oauth2/idpresponse
+    Value: !Sub "${AuthDomainPrefix}.auth.${AWS::Region}.amazoncognito.com"
+  DataTableName:
+    Value: !Ref DataTable
+  EventsTableName:
+    Value: !Ref EventsTable
+  OpsTopicArn:
+    Value: !Ref OpsTopic

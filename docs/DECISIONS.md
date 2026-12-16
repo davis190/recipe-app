@@ -71,3 +71,8 @@ SQS FIFO per thread, Cognito + Google with a PKCE SPA on S3/CloudFront, evals ha
 | Pillow PNG for the Slack table | Slack can't render the table. A headless browser is heavy. |
 | Provenance on every field (`stated` / `derived` / `inferred` + evidence / `missing`) | Makes "don't hallucinate" checkable by code and evals. |
 | Corrections edit in place; feedback creates versions | Fixing an extraction typo shouldn't split the ratings. |
+| AWS-managed encryption (no customer KMS key) | Recipes aren't health data; saves ~$1/month per key and a key policy to maintain. |
+| API on the same origin (`/api/*` via CloudFront); Cognito's own hosted-UI domain | No CORS, no extra DNS records or certificates; matches healthagent. |
+| Accounts are created on the first API call (`people.sign_in`), not by a Cognito trigger | One code path for every sign-in; idempotent; works the same in tests. |
+| Reverse-index items (`PERSON#<pid>` / `CB#<cbid>`) instead of a GSI | Strongly consistent reads, and the in-memory twin stays a plain key-value store. |
+| Google sign-in turns on when `/recipeagent/web/google_client_id` exists in SSM | The first deploy works before the OAuth client exists. |

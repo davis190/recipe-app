@@ -1,0 +1,46 @@
+version: 0.2
+
+env:
+  variables:
+    PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    AWS_DEFAULT_REGION: us-east-1
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.13
+      nodejs: 22
+    commands:
+      - pip install --quiet -e '.[dev]'
+  pre_build:
+    commands:
+      - ruff check src tests
+      - pytest -q
+  build:
+    commands:
+      # Web app: build the SPA, upload as a zip; the stack's SiteContent custom resource publishes it.
+      - (cd web && npm ci --no-audit --no-fund && npm run build)
+      - mkdir -p .build && (cd web/dist && zip -qr ../../.build/site.zip .)
+      - export SITE_KEY="site/${CODEBUILD_RESOLVED_SOURCE_VERSION}.zip"
+      - aws s3 cp .build/site.zip "s3://${ARTIFACT_BUCKET}/${SITE_KEY}" --only-show-errors
+      # Optional config that lives in SSM, not git: Google sign-in is enabled once its client id exists.
+      - >
+        if aws ssm get-parameter --name "${SSM_PREFIX}/web/google_client_id" >/dev/null 2>&1;
+        then export GOOGLE=yes; else export GOOGLE=no; fi
+      - >
+        export ALERT_EMAIL=$(aws ssm get-parameter --name "${SSM_PREFIX}/ops/alert_email"
+        --query Parameter.Value --output text 2>/dev/null || true)
+      - >
+        python -c 'import json,os; print(json.dumps({"Parameters": {"ArtifactBucket": os.environ["ARTIFACT_BUCKET"],
+        "SiteCodeKey": os.environ["SITE_KEY"], "GoogleConfigured": os.environ["GOOGLE"],
+        "AlertEmail": os.environ.get("ALERT_EMAIL", "")}}))' > params.json
+      - sam build --template-file infra/template.yaml --build-dir .aws-sam/build
+      - >
+        sam package --template-file .aws-sam/build/template.yaml
+        --s3-bucket "$ARTIFACT_BUCKET" --s3-prefix sam
+        --output-template-file packaged.yaml
+
+artifacts:
+  files:
+    - packaged.yaml
+    - params.json

@@ -252,7 +252,7 @@ Slack / Web ──► ingress Lambda ──► SQS FIFO (per thread) ──► S
 **Dedupe:** match on normalized source URL, or on a similar title plus an ingredient set with Jaccard ≥ 0.8.
 The bot asks *Save anyway* / *Open existing* / *Save as a version of existing*.
 
-**Media retention:** originals are kept in S3 (KMS) for as long as the recipe exists, because they're shown as
+**Media retention:** originals are kept in S3 (encrypted at rest) for as long as the recipe exists, because they're shown as
 the source. Transcripts are stored with the version.
 
 ---
@@ -365,10 +365,10 @@ Why not a bot-to-bot Slack conversation: see `DECISIONS.md` §Integration.
 | Account / region | Dedicated recipe account, us-east-1. **No account ids in git** (the repo is public): CLI profile comes from `AWS_PROFILE` in the gitignored `.env.local`; templates use `${AWS::AccountId}`; the health account id and cross-account ARNs are pipeline parameters / SSM values set at bootstrap. |
 | Repo | `github.com/davis190/recipe-app` (SSH alias `github.com-davis190`) |
 | IaC / deploy | One SAM template + pipeline stack; push to `main` → CodePipeline `recipeagent` → stack `recipeagent-prod` |
-| Domains | **`recipes.claytondavis.dev`** is the main domain. `recipe.claytondavis.dev` and `cookbook.claytondavis.dev` send a 301 to it, with path and query kept, via a CloudFront Function on the same distribution. API at `api.recipes.claytondavis.dev` (HTTP API custom domain; also the Slack request URL). Cognito hosted UI at `auth.recipes.claytondavis.dev`. All of these use the existing ACM cert (us-east-1, all six names). DNS is **external**: the stack outputs the CNAME targets, and the owner adds them at the DNS provider. |
+| Domains | **`recipes.claytondavis.dev`** is the main domain. `recipe.claytondavis.dev` and `cookbook.claytondavis.dev` send a 301 to it, with path and query kept, via a CloudFront Function on the same distribution. The API is served on the same origin at `/api/*` (CloudFront → HTTP API, so no CORS and no extra DNS record). Cognito hosted UI at `recipes-claytondavis.auth.us-east-1.amazoncognito.com` (no custom auth domain needed). The CloudFront distribution uses the existing ACM cert; its ARN is read from SSM `/recipeagent/site/cert_arn`. DNS is **external**: the stack outputs the CNAME targets, and the owner adds them at the DNS provider. |
 | Compute | API Gateway (HTTP API) → Lambda (Python 3.13). Agent on **Bedrock AgentCore Runtime** (Strands, direct code zip, arm64). Media Lambda as a container image (yt-dlp + ffmpeg). |
 | Orchestration | SQS FIFO per thread for Slack turns; **Step Functions Standard** for imports (async Transcribe callback, retries, idle cost $0) |
-| Data | DynamoDB single table (KMS). S3 (KMS) for media, PNG renders, and the SPA. |
+| Data | DynamoDB data table (canonical) + events table (TTL: idempotency, rate limits, usage). S3 for media, PNG renders, and the SPA. AWS-managed encryption at rest — recipe data isn't health data, so no customer-managed KMS key. |
 | Search | **S3 Vectors** (Titan Text Embeddings v2) for semantic search, plus structured filters from DynamoDB. Results always limited to cookbooks the caller can see. |
 | Speech | Amazon Transcribe |
 | Models | Bedrock; ids only in `config/models.yaml`, chosen by evals. Roles: `extractor` (vision), `tagger`, `variation`, `chat`. |
