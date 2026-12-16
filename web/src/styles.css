@@ -152,3 +152,25 @@ h2.inline { display: inline; }
 .link.left { text-align: left; color: var(--ink); }
 .cbentry .full { margin-top: 2px; }
 @media (max-width: 560px) { .seg button { padding: 7px 8px; font-size: 13px; } }
+
+/* ── phase 6: versions, suggestions, feedback, house ───────────────────── */
+.versions .notice-line { margin: 0; }
+.changes { margin: .4rem 0; padding-left: 1.1rem; }
+.changes li { margin: .3rem 0; }
+.proposal .changes { list-style: none; padding-left: 0; }
+.proposal .check { align-items: flex-start; gap: .5rem; }
+.proposal.focus { outline: 2px solid var(--accent); }
+.feedback { display: grid; gap: .4rem; margin-bottom: .8rem; }
+.feedback textarea { width: 100%; font: inherit; padding: .5rem; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--card); color: var(--ink); resize: vertical; }
+.fblist li { align-items: flex-start; }
+.prefask { margin-top: .4rem; padding: .4rem .6rem; background: var(--accent-soft); border-radius: 8px; }
+.prefask .row { flex-wrap: wrap; gap: .6rem; }
+.house li { align-items: flex-start; }
+.error.toast { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); background: var(--card); padding: .6rem 1rem;
+  border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.18); cursor: pointer; z-index: 50; max-width: min(90vw, 36rem); }
+.badge { display: inline-block; min-width: 1.2em; padding: 0 .35em; margin-left: .25em; border-radius: 999px; background: var(--danger);
+  color: #fff; font-size: .75em; text-align: center; }
+.prefs li { align-items: center; }
+.prefform { display: flex; flex-wrap: wrap; gap: .5rem; }
+.prefform input { flex: 1 1 10rem; }

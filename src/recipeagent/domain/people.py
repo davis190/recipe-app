@@ -201,10 +201,11 @@ def accept_household_invite(person: dict, pid: str) -> dict:
     target.pop("pending_email", None)
     _write_login(target, person["sub"], person["email"])
     cookbooks.transfer(person["pid"], pid)
-    from recipeagent.domain import ratings, recipes
+    from recipeagent.domain import preferences, ratings, recipes
 
     recipes.transfer_owner(person["pid"], pid)
     ratings.transfer(person["pid"], pid)
+    preferences.transfer(person, target["household"], pid)
     t.delete(f"HH#{person['household']}", f"MEMBER#{person['pid']}")
     t.put({**person, "status": "merged", "merged_into": pid, "sub": None, "email": None})
     return get(pid)

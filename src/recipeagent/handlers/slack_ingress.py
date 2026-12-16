@@ -1,7 +1,8 @@
 """API Gateway → Lambda: Slack Events API, interactivity (buttons) and the /recipe slash command.
 
 Within Slack's 3-second window: verify the HMAC on the raw body and the workspace, keep only what the worker
-acts on (top-level human messages, button clicks, /recipe), claim the event in DynamoDB (duplicates and Slack's
+acts on (top-level human messages, replies in a thread that holds a recipe card — feedback —, button clicks,
+/recipe), claim the event in DynamoDB (duplicates and Slack's
 retries collapse on it), then enqueue to SQS FIFO (group = channel). Acknowledge only after the queue accepted
 the work; if enqueueing fails, release the claim and return 500 so Slack retries. Logs never contain text.
 """
@@ -71,11 +72,19 @@ def handle_event(payload: dict) -> dict:
     team = payload.get("team_id")
     if ev.get("type") != "message" or ev.get("bot_id") or ev.get("subtype") not in (None, "file_share"):
         return _resp(200)
-    if not ev.get("user") or (ev.get("thread_ts") and ev.get("thread_ts") != ev.get("ts")):
-        return _resp(200)          # thread replies: feedback & questions arrive in later phases
+    if not ev.get("user"):
+        return _resp(200)
+    reply = bool(ev.get("thread_ts")) and ev.get("thread_ts") != ev.get("ts")
+    if reply:
+        from recipeagent.slack import links
+
+        if not links.thread_recipes(team, ev.get("channel"), ev["thread_ts"]):
+            return _resp(200)      # replies elsewhere are conversation, not for the bot
     files = [{k: f.get(k) for k in FILE_FIELDS} for f in ev.get("files") or []]
     msg = {"kind": "message", "team": team, "channel": ev.get("channel"), "user": ev["user"], "ts": ev.get("ts"),
            "text": ev.get("text") or "", "files": files}
+    if reply:
+        msg["thread_ts"] = ev["thread_ts"]
     return _enqueue(msg, f"{team}:{ev.get('channel')}", f"{team}:{ev.get('channel')}:{ev.get('ts')}")
 
 

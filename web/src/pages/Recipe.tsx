@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { RatingPanel } from "../components/Ratings";
 import RecipeTable from "../components/RecipeTable";
 import TagEditor from "../components/TagEditor";
+import { FeedbackBox, FeedbackList, HousePanel, ProposalCard, VersionBar } from "../components/Variations";
 import { api } from "../lib/api";
 import type { CookbookSummary, RatingValue, RecipeResponse, ReviewItem, TagRef } from "../lib/types";
 
@@ -43,30 +44,42 @@ export default function Recipe() {
   const [params, setParams] = useSearchParams();
   const scale = Number(params.get("scale") || 1);
   const units = params.get("units") || "both";
+  const vparam = params.get("v");
+  const focus = params.get("proposal");
   const [data, setData] = useState<RecipeResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"table" | "list" | null>(null);
   const [mine, setMine] = useState<CookbookSummary[]>([]);
   const [busy, setBusy] = useState(false);
 
+  const qs = `scale=${scale}&units=${units}${vparam ? `&v=${vparam}` : ""}`;
   const load = useCallback(() => {
-    api<RecipeResponse>(`/recipes/${rid}?scale=${scale}&units=${units}`).then(setData).catch((e) => setError(e.message));
-  }, [rid, scale, units]);
+    api<RecipeResponse>(`/recipes/${rid}?${qs}`).then(setData).catch((e) => setError(e.message));
+  }, [rid, qs]);
   useEffect(load, [load]);
+  const drafting = data?.proposals.some((p) => p.status === "drafting");
+  useEffect(() => {                                 // a suggestion takes ~10–30 s in the worker: poll until it lands
+    if (!drafting) return;
+    const t = setTimeout(load, 3000);
+    return () => clearTimeout(t);
+  }, [drafting, data, load]);
+  useEffect(() => {
+    if (focus && data) document.getElementById(`proposal-${focus}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [focus, data?.rid]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api<{ cookbooks: CookbookSummary[] }>("/cookbooks").then((d) => setMine(d.cookbooks)).catch(() => {}); }, []);
 
-  if (error) return <div className="page"><p className="error">{error}</p></div>;
+  if (error && !data) return <div className="page"><p className="error">{error}</p></div>;
   if (!data) return <div className="page"><p className="muted">Loading…</p></div>;
   const v = data.view;
   const src = data.meta.source;
-  const canEdit = data.role !== "viewer" || data.is_owner;
+  const canEdit = (data.role !== "viewer" || data.is_owner) && data.version.main;   // corrections apply to main
   const shown = tab ?? (v.table.prefer === "table" && v.table.cells.length ? "table" : "list");
   const set = (k: string, val: string) => { const p = new URLSearchParams(params); p.set(k, val); setParams(p, { replace: true }); };
 
   const fix = async (body: object) => {
     setBusy(true);
     try {
-      setData(await api<RecipeResponse>(`/recipes/${rid}?scale=${scale}&units=${units}`,
+      setData(await api<RecipeResponse>(`/recipes/${rid}?${qs}`,
         { method: "PATCH", body: JSON.stringify({ ...body, revision: data.version.revision }) }));
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
@@ -89,7 +102,7 @@ export default function Recipe() {
   const rate = async (pid: string, value: RatingValue | null) => {
     setBusy(true);
     try {
-      const r = await api<{ ratings: RecipeResponse["ratings"] }>(`/recipes/${rid}/ratings/${pid}`, { method: "PUT", body: JSON.stringify({ value }) });
+      const r = await api<{ ratings: RecipeResponse["ratings"] }>(`/recipes/${rid}/ratings/${pid}`, { method: "PUT", body: JSON.stringify({ value, version: data.version.n }) });
       setData({ ...data, ratings: r.ratings });
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
@@ -101,6 +114,43 @@ export default function Recipe() {
       patchCookbook(cbid, { cook_next: on });
     } catch (e) { setError((e as Error).message); }
   };
+  const viewVersion = (n: number | null) => {
+    const p = new URLSearchParams(params);
+    if (n == null) p.delete("v"); else p.set("v", String(n));
+    p.delete("proposal");
+    setParams(p);
+  };
+  const act = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try { await fn(); return true; } catch (e) { setError((e as Error).message); return false; } finally { setBusy(false); }
+  };
+  const post = (path: string, body: object = {}) => api<RecipeResponse>(`/recipes/${rid}${path}?${qs}`, { method: "POST", body: JSON.stringify(body) });
+  const sendFeedback = (text: string) => act(async () => {
+    const r = await api<{ draft_error?: string | null }>(`/recipes/${rid}/feedback`, { method: "POST", body: JSON.stringify({ text, version: data.version.n }) });
+    if (r.draft_error) setError(r.draft_error);
+    load();
+  });
+  const draftFrom = (body: { fbid?: string; prefid?: string }) => act(async () => {
+    await api(`/recipes/${rid}/proposals`, { method: "POST", body: JSON.stringify(body) });
+    load();
+  });
+  const accept = (propid: string, skip: number[]) => act(async () => {
+    await post(`/proposals/${propid}/accept`, { skip });
+    viewVersion(null);
+    load();
+  });
+  const discard = (propid: string) => act(async () => setData(await post(`/proposals/${propid}/discard`)));
+  const answerPref = (fbid: string, scope: string) => act(async () => {
+    await api(`/recipes/${rid}/feedback/${fbid}/preference`, { method: "POST", body: JSON.stringify({ scope }) });
+    load();
+  });
+  const pin = (n: number) => act(async () => {
+    await api(`/recipes/${rid}/main`, { method: "PUT", body: JSON.stringify({ n }) });
+    viewVersion(null);
+    load();
+  });
+  const dismissPref = (prefid: string) => act(async () => setData(await post(`/house/${prefid}/dismiss`)));
   const remove = async () => {
     if (!confirm("Delete this recipe from every cookbook? This can't be undone.")) return;
     try { await api(`/recipes/${rid}`, { method: "DELETE" }); nav("/"); } catch (e) { setError((e as Error).message); }
@@ -129,6 +179,17 @@ export default function Recipe() {
           </dl>
         </div>
       </header>
+
+      <VersionBar data={data} onView={viewVersion} onPin={pin} busy={busy} />
+
+      {data.proposals.map((p) => (
+        <ProposalCard key={p.propid} p={p} focus={p.propid === focus} busy={busy}
+          onAccept={(skip) => accept(p.propid, skip)} onDiscard={() => discard(p.propid)}
+          onRetry={() => draftFrom({ fbid: p.fbid! })} />
+      ))}
+
+      <HousePanel house={data.house} isOwner={data.is_owner} busy={busy}
+        onSuggest={(prefid) => draftFrom({ prefid })} onDismiss={dismissPref} />
 
       {data.similar.length > 0 && (
         <p className="readfrom small">Looks like a recipe you already have: {data.similar.map((s, i) => (
@@ -204,6 +265,15 @@ export default function Recipe() {
       )}
 
       <RatingPanel ratings={data.ratings} raters={data.raters} busy={busy} onRate={rate} />
+      {!data.version.main && <p className="muted small">Ratings here are for version {data.version.n}.</p>}
+
+      <section className="card">
+        <h2>Feedback</h2>
+        <FeedbackBox isOwner={data.is_owner} version={data.version.n} busy={busy} onSend={sendFeedback} />
+        <FeedbackList items={data.feedback} raters={data.raters} busy={busy} isOwner={data.is_owner}
+          onPreference={answerPref} onDraft={(fbid) => draftFrom({ fbid })} />
+      </section>
+      {error && <p className="error toast" role="alert" onClick={() => setError(null)}>{error} <span className="muted small">(dismiss)</span></p>}
 
       <section className="card">
         <h2>In cookbooks</h2>

@@ -12,6 +12,13 @@
       "endpoint": "runtime",
       "effort": "low",
       "max_tokens": 2000
+    },
+    "variation": {
+      "model": "us.anthropic.claude-opus-4-6-v1",
+      "endpoint": "runtime",
+      "effort": "medium",
+      "max_tokens": 16000,
+      "thinking": "adaptive"
     }
   },
   "fallbacks": {
@@ -29,6 +36,15 @@
         "endpoint": "runtime",
         "effort": "low",
         "max_tokens": 2000
+      }
+    ],
+    "variation": [
+      {
+        "model": "us.anthropic.claude-sonnet-4-6",
+        "endpoint": "runtime",
+        "effort": "medium",
+        "max_tokens": 16000,
+        "thinking": "adaptive"
       }
     ]
   },

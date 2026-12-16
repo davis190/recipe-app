@@ -41,7 +41,8 @@ RATING_EMOJI = {"awesome": ":star-struck:", "good": ":slightly_smiling_face:", "
 
 
 def card(rid: str, meta: dict, view: dict, table_file_id: str | None, *, cbid: str | None = None,
-         tags: list[dict] | None = None, cook_next: bool = False, similar: list[dict] | None = None) -> list[dict]:
+         tags: list[dict] | None = None, cook_next: bool = False, similar: list[dict] | None = None,
+         house: list[dict] | None = None) -> list[dict]:
     blocks: list[dict] = [
         {"type": "header", "text": {"type": "plain_text", "text": view["title"][:150], "emoji": True}},
         {"type": "context", "elements": [{"type": "mrkdwn", "text": _source_line(meta, view)}]},
@@ -58,6 +59,9 @@ def card(rid: str, meta: dict, view: dict, table_file_id: str | None, *, cbid: s
     if similar:
         links = ", ".join(f"<{recipe_url(x['rid'])}|{esc(x['title'])}>" for x in similar[:3])
         notes.append(f":repeat: Looks like one you already have: {links}")
+    for h in (house or [])[:3]:
+        who = "Your household" if h["who"] == "Household" else esc(h["who"])
+        notes.append(f":house: {who}: {esc(h['statement'])} — this has {esc(', '.join(h['ingredients'][:3]))}.")
     if notes:
         blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": "\n".join(notes)}]})
     if tags or cook_next:
@@ -71,6 +75,8 @@ def card(rid: str, meta: dict, view: dict, table_file_id: str | None, *, cbid: s
         {"type": "button", "text": {"type": "plain_text", "text": "Ingredients & steps"}, "action_id": "show_list",
          "value": rid},
         {"type": "button", "text": {"type": "plain_text", "text": "Rate"}, "action_id": "rate", "value": rid},
+        {"type": "button", "text": {"type": "plain_text", "text": "Feedback"}, "action_id": "feedback_hint",
+         "value": rid},
     ]
     if cbid:
         elements.append({"type": "button", "text": {"type": "plain_text", "text": "Cook next"},
@@ -152,3 +158,49 @@ def duplicate(existing: list[dict], payload: str) -> list[dict]:
     return [{"type": "section", "text": {"type": "mrkdwn", "text": f"You already have this recipe: {links}."}},
             {"type": "actions", "elements": [{"type": "button", "text": {"type": "plain_text", "text": "Import again anyway"},
                                               "action_id": "import_anyway", "value": payload}]}]
+
+
+def proposal(rid: str, title: str, p: dict) -> list[dict]:
+    """A suggested variation in the thread: the changes with reasons, then Accept / Edit / Discard (owner)."""
+    if p["status"] == "failed":
+        return [{"type": "section", "text": {"type": "mrkdwn", "text": f":warning: {esc(p.get('error'))}"}}]
+    if p["status"] == "nothing":
+        return [{"type": "section", "text": {"type": "mrkdwn", "text":
+                 "Thanks — I saved that feedback. It doesn't call for changing the recipe."}}]
+    lines = [f"*Suggested variation of {esc(title)}*" + (f" — {esc(p['summary'])}" if p.get("summary") else "")]
+    for c in p["changes"]:
+        lines.append(f"• {esc(c['label'])}" + (f"\n    _{esc(c['reason'])}_" if c.get("reason") else ""))
+    value = json.dumps({"rid": rid, "propid": p["propid"]})
+    return [{"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(lines)[:2900]}},
+            {"type": "actions", "elements": [
+                {"type": "button", "text": {"type": "plain_text", "text": "Accept"}, "style": "primary",
+                 "action_id": "accept_variation", "value": value},
+                {"type": "button", "text": {"type": "plain_text", "text": "Edit on the web"},
+                 "action_id": "open_recipe", "url": f"{recipe_url(rid)}?proposal={p['propid']}"},
+                {"type": "button", "text": {"type": "plain_text", "text": "Discard"}, "action_id": "discard_variation",
+                 "value": value}]}]
+
+
+def preference_ask(rid: str, fbid: str, statement: str, others: list[dict]) -> list[dict]:
+    """Ask the person who gave the feedback whether it's a house preference. Nothing is saved without a yes."""
+    def btn(text: str, scope: str, style: str | None = None) -> dict:
+        b = {"type": "button", "text": {"type": "plain_text", "text": text[:70]},
+             "action_id": f"pref_save:{scope}", "value": json.dumps({"rid": rid, "fbid": fbid, "scope": scope})}
+        return b | ({"style": style} if style else {})
+
+    buttons = [btn("Household", "household", "primary"), btn("Just me", "me"),
+               *[btn(f"Just {o['name']}", o["pid"]) for o in others[:3]], btn("No", "no")]
+    return [{"type": "section", "text": {"type": "mrkdwn", "text":
+             f"Save “{esc(statement)}” as a house preference? I'd use it to suggest changes to other recipes — "
+             "never to change them on my own."}},
+            {"type": "actions", "elements": buttons}]
+
+
+def feedback_dm(rid: str, title: str, who: str, text: str, fbid: str) -> list[dict]:
+    return [{"type": "section", "text": {"type": "mrkdwn", "text":
+             f"*{esc(who)}* left feedback on <{recipe_url(rid)}|{esc(title)}>:\n> {esc(text)}"}},
+            {"type": "actions", "elements": [
+                {"type": "button", "text": {"type": "plain_text", "text": "Draft a variation"}, "style": "primary",
+                 "action_id": "draft_variation", "value": json.dumps({"rid": rid, "fbid": fbid})},
+                {"type": "button", "text": {"type": "plain_text", "text": "Open recipe"}, "action_id": "open_recipe",
+                 "url": recipe_url(rid)}]}]

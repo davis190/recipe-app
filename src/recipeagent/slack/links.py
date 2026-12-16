@@ -8,6 +8,8 @@
 Items (data table):
   SLACKUSER#<team>#<user>   PERSON    pid (cache; re-resolved when the person is gone)
   SLACKCH#<team>#<channel>  LINK      cbid, by, at
+  PERSON#<pid>              SLACKUSER#<team>    user (reverse: DM the person, e.g. feedback on their recipe)
+  SLACKTHREAD#<team>#<channel>#<thread ts>  RECIPE#<rid>   a recipe card was posted in this thread (replies = feedback)
 """
 
 from __future__ import annotations
@@ -21,13 +23,31 @@ from recipeagent.slack import api
 def person_for(team: str, user: str) -> dict | None:
     t = db.data()
     if (row := t.get(f"SLACKUSER#{team}#{user}", "PERSON")) and (p := people.get(row["pid"])):
+        if not t.get(f"PERSON#{p['pid']}", f"SLACKUSER#{team}"):
+            t.put({"pk": f"PERSON#{p['pid']}", "sk": f"SLACKUSER#{team}", "user": user})
         return p
     email, name = api.user_email(user)
     if not email:
         return None
     p = people.sign_in(f"slack:{team}:{user}", email, name)
     t.put({"pk": f"SLACKUSER#{team}#{user}", "sk": "PERSON", "pid": p["pid"], "at": ids.now()})
+    t.put({"pk": f"PERSON#{p['pid']}", "sk": f"SLACKUSER#{team}", "user": user})
     return p
+
+
+def slack_user(pid: str) -> tuple[str, str] | None:
+    """(team, user) for a person who uses Slack, or None."""
+    rows = db.data().query(f"PERSON#{pid}", "SLACKUSER#")
+    return (rows[0]["sk"].split("#", 1)[1], rows[0]["user"]) if rows else None
+
+
+def remember_thread(team: str, channel: str, thread_ts: str, rid: str) -> None:
+    db.data().put({"pk": f"SLACKTHREAD#{team}#{channel}#{thread_ts}", "sk": f"RECIPE#{rid}", "rid": rid,
+                   "at": ids.now()})
+
+
+def thread_recipes(team: str, channel: str, thread_ts: str) -> list[str]:
+    return [r["rid"] for r in db.data().query(f"SLACKTHREAD#{team}#{channel}#{thread_ts}", "RECIPE#")]
 
 
 def linked(team: str, channel: str) -> str | None:

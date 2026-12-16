@@ -1,14 +1,21 @@
-import { Navigate, NavLink, Route, Routes } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { api } from "./lib/api";
 import { isLoggedIn, logout } from "./lib/auth";
+import type { Me } from "./lib/types";
 import Callback from "./pages/Callback";
 import Cookbook from "./pages/Cookbook";
 import Cookbooks from "./pages/Cookbooks";
 import Household from "./pages/Household";
+import Inbox from "./pages/Inbox";
 import Recipe from "./pages/Recipe";
 import Search from "./pages/Search";
 import SignIn from "./pages/SignIn";
 
 function Shell({ children }: { children: React.ReactNode }) {
+  const [unseen, setUnseen] = useState(0);
+  const { pathname } = useLocation();
+  useEffect(() => { api<Me>("/me").then((m) => setUnseen(m.inbox_unseen ?? 0)).catch(() => {}); }, [pathname]);
   return (
     <div className="shell">
       <header className="top">
@@ -17,6 +24,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           <NavLink to="/" end>Cookbooks</NavLink>
           <NavLink to="/search">Search</NavLink>
           <NavLink to="/household">Household</NavLink>
+          <NavLink to="/feedback">Feedback{unseen > 0 && <span className="badge" aria-label={`${unseen} new`}>{unseen}</span>}</NavLink>
         </nav>
         <button className="link" onClick={() => logout()}>Sign out</button>
       </header>
@@ -36,6 +44,7 @@ export default function App() {
       <Route path="/cookbooks/:cbid" element={authed(<Cookbook />)} />
       <Route path="/household" element={authed(<Household />)} />
       <Route path="/search" element={authed(<Search />)} />
+      <Route path="/feedback" element={authed(<Inbox />)} />
       <Route path="/recipes/:rid" element={authed(<Recipe />)} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

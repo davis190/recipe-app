@@ -332,10 +332,14 @@ Resources:
             - Effect: Allow
               Action: s3:ListBucket
               Resource: !GetAtt DataBucket.Arn
-            - Sid: StartImports
+            - Sid: StartImports     # imports, autotagging and suggested variations run in the import worker
               Effect: Allow
               Action: lambda:InvokeFunction
               Resource: !GetAtt ImportWorkerFunction.Arn
+            - Sid: SlackDM          # DM a recipe's owner when someone else leaves feedback
+              Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/slack/*
       Events:
         Api:
           Type: HttpApi
@@ -424,6 +428,7 @@ Resources:
       Policies:
         - SQSSendMessagePolicy: { QueueName: !GetAtt SlackQueue.QueueName }
         - DynamoDBCrudPolicy: { TableName: !Ref EventsTable }
+        - DynamoDBReadPolicy: { TableName: !Ref DataTable }     # is this thread a recipe card's? (feedback)
         - Statement:
             - Effect: Allow
               Action: ssm:GetParameter

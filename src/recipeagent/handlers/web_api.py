@@ -24,7 +24,16 @@ Routes (all under /api):
   PUT    /recipes/{rid}/ratings/{pid} {value: awesome|good|meh|bad|null, version?}
   POST   /uploads {files: [{name, type, size}]}  → presigned S3 POSTs (photos ≤ 10, or one PDF, or one video)
   POST   /imports {cbid, url | text | uploads, force?}   GET /imports/{job}   (runs in the import worker)
-  GET    /recipes/{rid}?scale=&units=          view at a scale and unit system (both | us | metric)
+  GET    /recipes/{rid}?v=&scale=&units=       view (version v, default main) at a scale and unit system
+                                               (both | us | metric), with versions, feedback, suggestions, house
+  PUT    /recipes/{rid}/main {n}               owner: make version n main (pin)
+  POST   /recipes/{rid}/feedback {text, version?, draft?}    (the owner's own feedback drafts a variation)
+  POST   /recipes/{rid}/feedback/{fb}/preference {scope: household | me | <pid> | no}
+  POST   /recipes/{rid}/proposals {fbid | prefid}   GET /recipes/{rid}/proposals/{pv}   (owner)
+  POST   /recipes/{rid}/proposals/{pv}/accept {skip: [i]}   POST …/discard
+  POST   /recipes/{rid}/house/{pf}/dismiss     "not for this recipe"
+  GET    /preferences                          POST /preferences {statement, items, scope}   DELETE /preferences/{pf}
+  GET    /inbox                                feedback on your recipes from other people
   PATCH  /recipes/{rid} {field, id?, value, revision}   correction (edit in place)
   POST   /recipes/{rid}/cookbooks {cbid}       DELETE /recipes/{rid}/cookbooks/{cb}     DELETE /recipes/{rid}
 
@@ -40,7 +49,17 @@ import time
 from urllib.parse import unquote
 
 from recipeagent import imports
-from recipeagent.domain import cookbooks, people, ratings, recipes, render, search, tags
+from recipeagent.domain import (
+    cookbooks,
+    people,
+    preferences,
+    ratings,
+    recipes,
+    render,
+    search,
+    tags,
+    variations,
+)
 from recipeagent.domain.errors import DomainError, Forbidden, Invalid
 
 log = logging.getLogger()
@@ -88,7 +107,8 @@ def me(p, _e, _m):
     from recipeagent import usage
 
     return {"person": people.public(p) | {"email": p["email"]}, "household": hh,
-            "household_invites": people.household_invites(p), "usage": usage.today(p["pid"])}
+            "household_invites": people.household_invites(p), "usage": usage.today(p["pid"]),
+            "inbox_unseen": variations.unseen(p)}
 
 
 def me_update(p, e, _m):
@@ -253,16 +273,25 @@ def import_get(p, _e, m):
     return imports.get(p, m[0])
 
 
-def _view(p, rid: str, e: dict) -> dict:
-    r = recipes.get(p, rid)
+def _view(p, rid: str, e: dict, n: int | None = None) -> dict:
     q = _q(e)
+    if n is None and q.get("v"):
+        try:
+            n = int(q["v"])
+        except ValueError:
+            raise Invalid("v must be a version number.") from None
+    r = recipes.get(p, rid, n)
     try:
         scale = float(q.get("scale") or 1)
     except ValueError:
         scale = 1.0
-    keys = ("rid", "meta", "version", "role", "is_owner", "cookbooks", "ratings", "raters", "similar")
+    keys = ("rid", "meta", "version", "role", "is_owner", "cookbooks", "ratings", "raters", "similar", "house")
+    if r["is_owner"]:
+        variations.mark_seen(p, rid)
     return {k: r[k] for k in keys} | {
-        "view": render.view(r["doc"], scale=scale, system=q.get("units") or "both")}
+        "view": render.view(r["doc"], scale=scale, system=q.get("units") or "both"),
+        "versions": variations.versions(p, rid), "feedback": variations.feedback_for(p, rid),
+        "proposals": variations.proposals(p, rid)}
 
 
 def recipe_get(p, e, m):
@@ -291,6 +320,72 @@ def recipe_remove_cb(p, _e, m):
 def recipe_delete(p, _e, m):
     recipes.delete(p, m[0])
     return {"ok": True}
+
+
+def recipe_pin(p, e, m):
+    variations.pin(p, m[0], _body(e).get("n"))
+    return _view(p, m[0], e)
+
+
+def feedback_create(p, e, m):
+    b = _body(e)
+    n = b.get("version")
+    if n is not None and not isinstance(n, int):
+        raise Invalid("version must be a number.")
+    out = variations.leave_feedback(p, m[0], b.get("text"), n=n, draft=b.get("draft", True) is not False)
+    return {"fbid": out["feedback"]["fbid"], "proposal": out.get("proposal"), "draft_error": out.get("draft_error"),
+            "feedback": variations.feedback_for(p, m[0])}
+
+
+def feedback_preference(p, e, m):
+    saved = variations.answer_preference(p, m[0], m[1], _body(e).get("scope"))
+    return {"preference": saved, "feedback": variations.feedback_for(p, m[0])}
+
+
+def proposal_create(p, e, m):
+    b = _body(e)
+    return variations.start_draft(p, m[0], fbid=b.get("fbid"), prefid=b.get("prefid"))
+
+
+def proposal_get(p, _e, m):
+    return variations.get_proposal(p, m[0], m[1])
+
+
+def proposal_accept(p, e, m):
+    skip = _body(e).get("skip") or []
+    if not isinstance(skip, list):
+        raise Invalid("skip must be a list.")
+    out = variations.accept(p, m[0], m[1], skip)
+    return _view(p, m[0], e, out["n"]) | {"accepted": out}
+
+
+def proposal_discard(p, e, m):
+    variations.discard(p, m[0], m[1])
+    return _view(p, m[0], e)
+
+
+def house_dismiss(p, e, m):
+    preferences.dismiss(p, m[0], m[1])
+    return _view(p, m[0], e)
+
+
+def pref_list(p, _e, _m):
+    return {"preferences": preferences.list_for(p)}
+
+
+def pref_create(p, e, _m):
+    b = _body(e)
+    preferences.add(p, b.get("statement"), b.get("items") or [], b.get("scope"))
+    return pref_list(p, e, _m)
+
+
+def pref_delete(p, e, m):
+    preferences.delete(p, m[0])
+    return pref_list(p, e, m)
+
+
+def inbox_get(p, _e, _m):
+    return {"inbox": variations.inbox(p)}
 
 
 _ID = r"([a-z]{1,3}_[0-9a-f]{16})"
@@ -332,6 +427,18 @@ ROUTES = [
     ("PATCH", rf"/api/recipes/{_ID}", recipe_correct),
     ("DELETE", rf"/api/recipes/{_ID}", recipe_delete),
     ("POST", rf"/api/recipes/{_ID}/cookbooks", recipe_add_cb),
+    ("PUT", rf"/api/recipes/{_ID}/main", recipe_pin),
+    ("POST", rf"/api/recipes/{_ID}/feedback", feedback_create),
+    ("POST", rf"/api/recipes/{_ID}/feedback/{_ID}/preference", feedback_preference),
+    ("POST", rf"/api/recipes/{_ID}/proposals", proposal_create),
+    ("GET", rf"/api/recipes/{_ID}/proposals/{_ID}", proposal_get),
+    ("POST", rf"/api/recipes/{_ID}/proposals/{_ID}/accept", proposal_accept),
+    ("POST", rf"/api/recipes/{_ID}/proposals/{_ID}/discard", proposal_discard),
+    ("POST", rf"/api/recipes/{_ID}/house/{_ID}/dismiss", house_dismiss),
+    ("GET", r"/api/preferences", pref_list),
+    ("POST", r"/api/preferences", pref_create),
+    ("DELETE", rf"/api/preferences/{_ID}", pref_delete),
+    ("GET", r"/api/inbox", inbox_get),
     ("DELETE", rf"/api/recipes/{_ID}/cookbooks/{_ID}", recipe_remove_cb),
 ]
 

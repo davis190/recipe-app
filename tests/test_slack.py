@@ -257,7 +257,7 @@ def test_card_has_tags_rate_and_cook_next(slack, monkeypatch):
     card = [p for p in slack.sent("chat.postMessage") if p.get("blocks")][-1]
     assert any("`dessert`" in json.dumps(b) for b in card["blocks"] if b["type"] == "context")
     buttons = {e["action_id"]: e for e in card["blocks"][-1]["elements"]}
-    assert set(buttons) == {"open_recipe", "show_list", "rate", "cook_next"}
+    assert set(buttons) == {"open_recipe", "show_list", "rate", "feedback_hint", "cook_next"}
     rid = buttons["rate"]["value"]
 
     def act(action_id, value, response_url="https://hooks.slack.com/x"):
@@ -301,3 +301,59 @@ def test_ingress_passes_select_menu_values_from_ephemeral_messages(slack):
     slack_ingress.handler(signed(body, "application/x-www-form-urlencoded"), None)
     sent = slack_ingress.SENT[-1]
     assert (sent["value"], sent["channel"], sent["thread_ts"]) == ("r_1|p_1|good", "D1", "5.5")
+
+
+def test_thread_reply_is_feedback_and_buttons_accept_and_save_preference(slack, monkeypatch):
+    from recipeagent.domain import preferences, variations
+    from recipeagent.ingest import fetch
+
+    page = "<html><body><pre>" + SOURCE + "</pre></body></html>"
+    monkeypatch.setattr(fetch, "fetch", lambda url: fetch.Page(url, 200, "text/html", page.encode()))
+    z = {"target": "", "step": "", "inputs": [], "qty": 0, "qty_max": 0, "unit": "", "item": "", "note": "",
+         "amount": "stated", "aisle": "other", "action": "", "detail": "", "time_min": 0, "temp_f": 0}
+    monkeypatch.setitem(llm.FAKE_ROLES, "variation", lambda *a: {
+        "summary": "Less vanilla", "changes": [{**z, "op": "change_ingredient", "target": "i3", "qty": 0.125,
+                                                "reason": "It was taking over."}],
+        "preference": {"statement": "finds vanilla strong", "items": ["vanilla"]}})
+    run(msg("<https://example.test/brownies>"))                 # card posted in thread 100.1
+    alex = people.by_email("alex@example.test")
+    rid = recipes.list_in(alex, cookbooks.list_for(alex["pid"])[0]["cbid"])[0]["rid"]
+
+    # ingress: replies pass only in a thread that holds a recipe card
+    reply = {"type": "message", "channel": "D1", "user": "U1", "ts": "101.1", "thread_ts": "100.1",
+             "text": "way too much vanilla"}
+    slack_ingress.handler(event(reply), None)
+    slack_ingress.handler(event({**reply, "ts": "101.2", "thread_ts": "55.5"}), None)
+    assert [(m["ts"], m.get("thread_ts")) for m in slack_ingress.SENT] == [("101.1", "100.1")]
+
+    run(slack_ingress.SENT[0])
+    posts = [p for p in slack.sent("chat.postMessage") if p.get("thread_ts") == "100.1"]
+    proposal, ask = posts[-2], posts[-1]
+    assert "1/4 tsp vanilla extract → 1/8 tsp" in json.dumps(proposal["blocks"], ensure_ascii=False)
+    accept = next(e for e in proposal["blocks"][-1]["elements"] if e["action_id"] == "accept_variation")
+    pref_me = next(e for e in ask["blocks"][-1]["elements"] if e["action_id"] == "pref_save:me")
+
+    def act(action_id, value, user="U1"):
+        run({"kind": "action", "team": TEAM, "channel": "D1", "user": user, "action_id": action_id, "value": value,
+             "message_ts": "999.1", "thread_ts": "100.1", "response_url": "https://hooks.slack.com/x"})
+
+    act("accept_variation", accept["value"])
+    assert recipes.get(alex, rid)["meta"]["main"] == 2
+    assert "version 2" in slack.sent("response_url")[-1]["text"]
+    act("pref_save:me", pref_me["value"])
+    assert [p["statement"] for p in preferences.list_for(alex)] == ["finds vanilla strong"]
+
+    # someone else's reply in a shared channel goes to the owner (inbox + DM)
+    cb = cookbooks.create(alex, "Family")["cbid"]
+    recipes.add_to_cookbook(alex, rid, cb)
+    cookbooks.share(alex, cb, "bo@example.test", "viewer")
+    run({**msg("a bit dry in the middle", channel="D2", user="U2", ts="102.1"), "thread_ts": "100.1"})
+    assert slack.sent("chat.postEphemeral") == []                  # D2 thread isn't a recipe thread: ignored
+    from recipeagent.slack import links
+
+    links.remember_thread(TEAM, "C9", "300.1", rid)
+    run({**msg("a bit dry in the middle", channel="C9", user="U2", ts="301.1"), "thread_ts": "300.1"})
+    assert "passed that on to U1" in slack.sent("chat.postEphemeral")[-1]["text"]
+    dm = slack.sent("chat.postMessage")[-1]
+    assert dm["channel"] == "U1" and "Draft a variation" in json.dumps(dm["blocks"])
+    assert variations.unseen(alex) == 1

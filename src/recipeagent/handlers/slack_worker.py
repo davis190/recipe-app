@@ -6,6 +6,10 @@ Message rules (SPEC §3.1), in a DM with the bot or a channel linked to a cookbo
   • longer text (a pasted recipe) → a text import
   • a short DM → help. Short channel chatter is ignored.
 The result is posted in the message's thread by the import worker (slack/notify.py).
+
+A reply in a thread that holds a recipe card is **feedback** on that recipe ("too cinnamon forward"). The owner's
+feedback starts a suggested variation, posted back in the thread with Accept / Edit / Discard; anyone else's is
+passed to the owner (inbox + DM). Then the author may be asked whether it's a house preference.
 """
 
 from __future__ import annotations
@@ -16,7 +20,7 @@ import re
 import uuid
 
 from recipeagent import blobs, imports, usage
-from recipeagent.domain import ids, ratings, recipes, render, search, tags
+from recipeagent.domain import ids, people, ratings, recipes, render, search, tags, variations
 from recipeagent.domain.errors import DomainError, Forbidden
 from recipeagent.ingest import media
 from recipeagent.settings import get_settings
@@ -78,8 +82,52 @@ def _files(person: dict, m: dict) -> list[str]:
     return keys
 
 
+def _feedback_for(person: dict, rid: str, text: str, m: dict) -> None:
+    notify = {"slack": {"team": m["team"], "channel": m["channel"], "ts": m["thread_ts"], "msg": m["ts"]}}
+    out = variations.leave_feedback(person, rid, text, notify=notify)
+    meta = recipes.get(person, rid)["meta"]
+    if out.get("proposal"):
+        api.react(m["channel"], m["ts"], "hourglass_flowing_sand")
+    elif out.get("draft_error"):
+        api.ephemeral(m["channel"], m["user"], out["draft_error"], thread_ts=m["thread_ts"])
+    else:
+        owner = people.get(meta["owner"])
+        api.react(m["channel"], m["ts"], "memo")
+        api.ephemeral(m["channel"], m["user"], f"Thanks — I passed that on to {owner['name'] if owner else 'the owner'}, "
+                      "who can turn it into a variation.", thread_ts=m["thread_ts"])
+
+
+def on_reply(m: dict, person: dict, text: str) -> None:
+    """A reply in a recipe card's thread: feedback on that recipe."""
+    if len(text.split()) < 2:
+        return                                         # "thanks", "👍": not feedback
+    rids = [r for r in links.thread_recipes(m["team"], m["channel"], m["thread_ts"]) if recipes.role_for(person, r)]
+    if not rids:
+        return
+    if len(rids) == 1:
+        _feedback_for(person, rids[0], text, m)
+        return
+    text = text[:variations.MAX_FEEDBACK]
+    buttons = [{"type": "button", "text": {"type": "plain_text", "text": recipes.get(person, r)["meta"]["title"][:70]},
+                "action_id": f"feedback_for:{r}", "value": json.dumps({"rid": r, "text": text, "ts": m["ts"]})[:2000]}
+               for r in rids[:5]]
+    api.ephemeral(m["channel"], m["user"], "Which recipe is that about?", thread_ts=m["thread_ts"], blocks=[
+        {"type": "section", "text": {"type": "mrkdwn", "text": "Which recipe is that feedback about?"}},
+        {"type": "actions", "elements": buttons}])
+
+
 def on_message(m: dict) -> None:
     team, channel, user = m["team"], m["channel"], m["user"]
+    if m.get("thread_ts"):
+        person = links.person_for(team, user)
+        if person:
+            try:
+                on_reply(m, person, MENTION_RE.sub(" ", m["text"]).strip())
+            except (Forbidden, usage.LimitReached) as e:
+                api.ephemeral(channel, user, str(e), thread_ts=m["thread_ts"])
+            except DomainError as e:
+                api.post(channel, str(e), thread_ts=m["thread_ts"])
+        return
     is_dm = channel.startswith("D")
     text = MENTION_RE.sub(" ", m["text"]).strip()
     urls = URL_RE.findall(m["text"])
@@ -159,6 +207,41 @@ def on_action(m: dict) -> None:
             api.ephemeral(m["channel"], m["user"], (f":pushpin: Added to Cook next in “{entry['name']}”." if on else
                                                     f"Removed from Cook next in “{entry['name']}”."),
                           thread_ts=m["thread_ts"])
+        elif m["action_id"] == "feedback_hint":
+            api.ephemeral(m["channel"], m["user"], "Reply in this thread with what you'd change — “too sweet”, "
+                          "“needed 10 more minutes” — and I'll suggest a variation.", thread_ts=m["thread_ts"])
+        elif m["action_id"].startswith("feedback_for:"):
+            p = json.loads(m["value"] or "{}")
+            _feedback_for(person, p["rid"], p["text"], {**m, "ts": p.get("ts") or m["message_ts"]})
+            if m.get("response_url"):
+                api.respond(m["response_url"], "Got it.", replace=True)
+        elif m["action_id"] == "draft_variation":
+            p = json.loads(m["value"] or "{}")
+            variations.start_draft(person, p["rid"], fbid=p["fbid"], notify={"slack": {
+                "team": m["team"], "channel": m["channel"], "ts": m["thread_ts"]}})
+            api.post(m["channel"], ":hourglass_flowing_sand: Working on a variation…", thread_ts=m["thread_ts"])
+        elif m["action_id"] in ("accept_variation", "discard_variation"):
+            p = json.loads(m["value"] or "{}")
+            title = recipes.get(person, p["rid"])["meta"]["title"]
+            if m["action_id"] == "accept_variation":
+                out = variations.accept(person, p["rid"], p["propid"])
+                text = (f":white_check_mark: Accepted — version {out['n']} of <{blocks.recipe_url(p['rid'])}|"
+                        f"{blocks.esc(title)}> is now the main version.")
+            else:
+                variations.discard(person, p["rid"], p["propid"])
+                text = "Discarded. Your feedback is still saved with the recipe."
+            if m.get("response_url"):
+                api.respond(m["response_url"], text, ephemeral_=False, replace=True,
+                            blocks=[{"type": "section", "text": {"type": "mrkdwn", "text": text}}])
+        elif m["action_id"].startswith("pref_save:"):
+            p = json.loads(m["value"] or "{}")
+            saved = variations.answer_preference(person, p["rid"], p["fbid"], p["scope"])
+            text = (f":house: Saved “{blocks.esc(saved['statement'])}” for "
+                    f"{'the household' if saved['who'] == 'Household' else blocks.esc(saved['who'])}. "
+                    "I'll suggest changes when a recipe runs into it." if saved else "OK — not saved.")
+            if m.get("response_url"):
+                api.respond(m["response_url"], text, ephemeral_=False, replace=True,
+                            blocks=[{"type": "section", "text": {"type": "mrkdwn", "text": text}}])
         elif m["action_id"] == "import_anyway":
             p = json.loads(m["value"] or "{}")
             msg = {"team": m["team"], "channel": m["channel"], "ts": m["thread_ts"]}

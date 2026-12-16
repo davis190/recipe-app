@@ -7,6 +7,7 @@ export interface Me {
   person: PersonPublic & { email: string };
   household: HouseholdPerson[];
   household_invites: HouseholdInvite[];
+  inbox_unseen?: number;
 }
 
 export interface CookbookSummary { cbid: string; name: string; default: boolean; role: Role; owner: string }
@@ -52,10 +53,22 @@ export interface RecipeView {
 }
 export interface RecipeResponse {
   rid: string;
-  meta: { title: string; owner: string; main: number; versions: number; source: SourceMeta; image?: string | null; created_at: string;
+  meta: { title: string; owner: string; main: number; versions: number; pinned?: boolean; source: SourceMeta; image?: string | null; created_at: string;
     media: { type: string; url: string }[] };
-  version: { n: number; kind: string; revision: number };
+  version: { n: number; kind: string; revision: number; main: boolean; summary?: string | null; based_on?: number | null; changes: Change[] };
   role: Role; is_owner: boolean; cookbooks: { cbid: string; name: string; role: Role; tags: TagRef[]; cook_next: boolean }[];
   ratings: RatingChip[]; raters: Rater[]; similar: { rid: string; title: string }[];
   view: RecipeView;
+  versions: VersionInfo[]; feedback: Feedback[]; proposals: Proposal[]; house: HouseConflict[];
 }
+export interface Change { label: string; reason: string }
+export interface VersionInfo { n: number; kind: "import" | "variation"; created_at: string; by: string; summary: string;
+  based_on?: number | null; changes: Change[]; main: boolean; ratings: RatingChip[] }
+export interface Feedback { fbid: string; n: number; text: string; at: string; status: string; prop?: string | null; by: string; you: boolean;
+  pref?: { statement: string; items: string[] } }
+export interface Proposal { propid: string; base: number; fbid?: string | null; prefid?: string | null;
+  status: "drafting" | "ready" | "nothing" | "failed" | "accepted" | "discarded"; summary?: string | null; error?: string | null;
+  at: string; n?: number | null; changes: Change[] }
+export interface Preference { prefid: string; statement: string; items: string[]; pid: string | null; who: string }
+export interface HouseConflict extends Preference { ingredients: string[] }
+export interface InboxItem { rid: string; title: string; fbid: string; text: string; at: string; by: string; status: string; seen: boolean }

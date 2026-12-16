@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../lib/api";
-import type { HouseholdPerson, Me } from "../lib/types";
+import type { HouseholdPerson, Me, Preference } from "../lib/types";
 import { useAction, useLoad } from "../lib/useLoad";
 
 const json = (method: string, body?: unknown) => ({ method, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -49,6 +49,50 @@ function PersonRow({ p, onDone }: { p: HouseholdPerson; onDone: () => void }) {
   );
 }
 
+function Preferences({ people }: { people: HouseholdPerson[] }) {
+  const { data, error, setData } = useLoad<{ preferences: Preference[] }>("/preferences");
+  const act = useAction();
+  const [statement, setStatement] = useState("");
+  const [items, setItems] = useState("");
+  const [scope, setScope] = useState("household");
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = await act.run(async () => setData(await api<{ preferences: Preference[] }>("/preferences",
+      json("POST", { statement, items: items.split(","), scope }))));
+    if (ok) { setStatement(""); setItems(""); }
+  };
+  const del = (p: Preference) => confirm(`Forget “${p.statement}”?`) &&
+    act.run(async () => setData(await api<{ preferences: Preference[] }>(`/preferences/${p.prefid}`, json("DELETE"))));
+  return (
+    <section className="card">
+      <h2>House preferences</h2>
+      <p className="muted small">Things like “dislikes broccoli” or “finds cinnamon strong”. When a recipe runs into one, you'll see a
+        suggestion on it — nothing is ever changed on its own. Only your household sees these, even in shared cookbooks.</p>
+      {error && <p className="error">{error}</p>}
+      <ul className="list prefs">
+        {(data?.preferences ?? []).map((p) => (
+          <li key={p.prefid} className="member">
+            <div className="grow"><strong>{p.who === "Household" ? "Everyone" : p.who}</strong>: {p.statement}
+              <div className="muted small">Matches {p.items.join(", ")}</div></div>
+            <button className="link danger" disabled={act.busy} onClick={() => del(p)}>Forget</button>
+          </li>
+        ))}
+        {data && data.preferences.length === 0 && <li className="muted small">None yet. They're also offered after you give feedback on a recipe.</li>}
+      </ul>
+      <form className="prefform" onSubmit={add}>
+        <input value={statement} onChange={(e) => setStatement(e.target.value)} placeholder="e.g. dislikes broccoli" maxLength={120} aria-label="Preference" required />
+        <input value={items} onChange={(e) => setItems(e.target.value)} placeholder="ingredients, e.g. broccoli" aria-label="Ingredients it's about" required />
+        <select value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Who it's for">
+          <option value="household">Everyone</option>
+          {people.map((p) => <option key={p.pid} value={p.pid}>{p.you ? "Just me" : `Just ${p.name}`}</option>)}
+        </select>
+        <button className="primary" disabled={act.busy}>Add</button>
+      </form>
+      {act.error && <p className="error small">{act.error}</p>}
+    </section>
+  );
+}
+
 export default function Household() {
   const { data, error, reload } = useLoad<Me>("/me");
   const act = useAction();
@@ -91,6 +135,7 @@ export default function Household() {
         </form>
         {act.error && <p className="error">{act.error}</p>}
       </section>
+      <Preferences people={data.household} />
       <p className="muted small">Signed in as {data.person.email}</p>
     </div>
   );

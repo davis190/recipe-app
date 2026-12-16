@@ -1,14 +1,15 @@
 """Recipes: one entity, linked into one or more cookbooks (SPEC §2, §7).
 
 - Visibility: anyone who is a member of *any* cookbook holding the recipe can see it.
-- The recipe **owner** (who imported it) is the only one who can create/accept variations and pick main (phase 6)
-  and delete it everywhere. Editors of a cookbook holding it can make *corrections* (edit in place, recorded in
+- The recipe **owner** (who imported it) is the only one who can create/accept variations and pick main
+  (variations.py) and delete it everywhere. Editors of a cookbook holding it can make *corrections* (edit in place, recorded in
   revision history) and add/remove it in cookbooks they edit.
 - Version 1 is the faithful import; `main` points at the version shown by default.
 
 Items (data table):
-  RECIPE#<rid>  META            title, owner, main, versions, source, image, created_at, revision, deleted?
-  RECIPE#<rid>  V#<nnnn>        doc (schema.normalize output), kind, created_by, created_at, revision, history[]
+  RECIPE#<rid>  META            title, owner, main, versions, pinned?, source, image, created_at, revision, deleted?
+  RECIPE#<rid>  V#<nnnn>        doc (schema.normalize output), kind (import | variation), created_by, created_at,
+                                revision, history[] — variations add based_on, summary, changes (variations.py)
   RECIPE#<rid>  CB#<cbid>       (reverse index: cookbooks holding the recipe)
   CB#<cbid>     ENTRY#<rid>     title, image, source summary, total_min, fp (ingredient words), added_by, at — plus tags,
                                 next (tags.py) and ratings (ratings.py): everything listings and search need
@@ -142,11 +143,12 @@ def version(rid: str, n: int) -> dict:
     return v
 
 
-def get(actor: dict, rid: str) -> dict:
-    from recipeagent.domain import ratings, tags
+def get(actor: dict, rid: str, n: int | None = None) -> dict:
+    """The recipe at version `n` (default: main) as the actor may see it."""
+    from recipeagent.domain import preferences, ratings, tags
 
     m, role = require(actor, rid)
-    v = version(rid, m["main"])
+    v = version(rid, int(n) if n else m["main"])
     mine = {c["cbid"]: c for c in cookbooks.list_for(actor["pid"])}
     in_cbs = []
     for c in cookbooks_of(rid):
@@ -155,13 +157,16 @@ def get(actor: dict, rid: str) -> dict:
             in_cbs.append({"cbid": c, "name": mine[c]["name"], "role": mine[c]["role"],
                            "tags": tags.names_for(c, e.get("tags") or []), "cook_next": e.get("next") is not None})
     similar = [s for s in m.get("similar") or [] if (sm := _meta(s["rid"])) and role_for(actor, sm["rid"])]
-    meta = {k: m.get(k) for k in ("title", "owner", "main", "versions", "source", "created_at")}
+    meta = {k: m.get(k) for k in ("title", "owner", "main", "versions", "source", "created_at", "pinned")}
     meta["image"] = image_url(m)
     meta["media"] = [{"type": x["type"], "url": blobs.url(x["key"])} for x in m.get("media") or []]
     return {"rid": rid, "meta": meta,
-            "doc": v["doc"], "version": {"n": v["n"], "kind": v["kind"], "revision": v["revision"]},
+            "doc": v["doc"], "version": {"n": v["n"], "kind": v["kind"], "revision": v["revision"],
+                                         "main": v["n"] == m["main"], "summary": v.get("summary"),
+                                         "based_on": v.get("based_on"), "changes": v.get("changes") or []},
             "role": role, "is_owner": m["owner"] == actor["pid"], "cookbooks": in_cbs,
-            "ratings": ratings.for_recipe(actor, rid, m["main"]), "raters": ratings.raters(actor), "similar": similar}
+            "ratings": ratings.for_recipe(actor, rid, v["n"]), "raters": ratings.raters(actor), "similar": similar,
+            "house": preferences.conflicts(actor, rid, v["doc"], v.get("prefs_addressed"))}
 
 
 def add_to_cookbook(actor: dict, rid: str, cbid: str) -> None:
