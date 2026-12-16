@@ -18,7 +18,7 @@ import time
 import urllib.parse
 
 from recipeagent import db
-from recipeagent.secrets import get_secret
+from recipeagent.secrets import get_optional, get_secret
 from recipeagent.slack.verify import verify_signature
 
 log = logging.getLogger()
@@ -117,11 +117,15 @@ def handler(event, _context):
                             body, headers.get("x-slack-signature")):
         log.warning("bad slack signature")
         return _resp(401, "invalid signature")
-    team_id = get_secret("slack/team_id")
-    if headers.get("content-type", "").startswith("application/json"):
-        payload = json.loads(body)
-        if payload.get("type") == "url_verification":
-            return _resp(200, {"challenge": payload["challenge"]})
+    is_json = headers.get("content-type", "").startswith("application/json")
+    payload = json.loads(body) if is_json else None
+    if payload and payload.get("type") == "url_verification":
+        return _resp(200, {"challenge": payload["challenge"]})
+    team_id = get_optional("slack/team_id")
+    if not team_id:                       # setup not finished: scripts/slack_setup.py saves it
+        log.warning("slack/team_id not set; ignoring")
+        return _resp(200)
+    if is_json:
         if payload.get("type") == "event_callback" and payload.get("team_id") == team_id:
             return handle_event(payload)
         return _resp(200)

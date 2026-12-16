@@ -91,6 +91,19 @@ def test_ingress_rejects_bad_signatures_and_old_timestamps(slack):
     assert json.loads(r["body"]) == {"challenge": "abc"}
 
 
+def test_ingress_before_setup_finishes(slack, monkeypatch):
+    """No slack/team_id yet: the URL check still passes and events are dropped with a 200, not a 500."""
+    from recipeagent import secrets
+
+    monkeypatch.delenv("RECIPEAGENT_SLACK_TEAM_ID")
+    secrets.get_secret.cache_clear()
+    r = slack_ingress.handler(signed(json.dumps({"type": "url_verification", "challenge": "abc"}), "application/json"), None)
+    assert json.loads(r["body"]) == {"challenge": "abc"}
+    ev = {"type": "message", "channel": "D1", "user": "U1", "ts": "1.1", "text": "https://x.test"}
+    assert slack_ingress.handler(event(ev), None)["statusCode"] == 200
+    assert slack_ingress.SENT == []
+
+
 def test_ingress_keeps_top_level_human_messages_once(slack):
     ev = {"type": "message", "channel": "C1", "user": "U1", "ts": "1.1", "text": "https://x.test"}
     assert slack_ingress.handler(event(ev), None)["statusCode"] == 200
