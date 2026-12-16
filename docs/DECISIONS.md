@@ -103,3 +103,16 @@ SQS FIFO per thread, Cognito + Google with a PKCE SPA on S3/CloudFront, evals ha
 | Social links | yt-dlp (pinned; bump when platforms change). Blocked or login-walled → use the caption if it has the recipe, else ask for an upload or screen recording | Platforms often refuse cloud IPs (SPEC §6) |
 | Media retention | `media/<rid>/` kept with the recipe and deleted with it; `uploads/` and `transcripts/` expire after 3 days | SPEC §6 |
 | Stated metric values | Shown exactly as the source states them ("106 g"); only converted values round to 5 g/ml | A live import showed "106 g" displayed as "105 g" |
+
+## Phase 4 — Slack (2026-12-16)
+| Topic | Decision | Why |
+|---|---|---|
+| Request URL | `https://recipes.claytondavis.dev/api/slack/events` (CloudFront → HTTP API route with no JWT authorizer; the handler verifies Slack's HMAC) | One stable URL on the real domain; nothing account-specific in the manifest |
+| Who can use the bot | Any member of the configured workspace (`slack/team_id`); they're matched to a recipes account by their Slack profile email, and an account is created on first use (same as a first Google sign-in) | Open sign-up; one person whether they come from Slack or the web |
+| Where recipes go | DM → the person's "My recipes"; a channel → the cookbook linked with `/recipe link <cookbook>` (editors only); unlinked channels get one hint, then silence | Cookbook roles stay the only permission system |
+| What triggers an import | Top-level messages with files, links (≤ 3), or recipe-length text. Short DMs get help; short channel chatter is ignored; thread replies are ignored until feedback (phase 6) | Avoid importing conversation |
+| Results | ⏳ on the message, then a card in its thread: title, credit, total time, servings, the table as an image (uploaded privately, shown with `slack_file`), review/"read from an image" notes, *Open recipe* and *Ingredients & steps* | SPEC §3.1; Slack can't draw the table |
+| Duplicate links | Card with links to the existing recipe(s) and *Import again anyway* | Same rule as the web |
+| Processing | Ingress claims the event in the events table, enqueues to SQS FIFO (group = channel), acks; worker (2 min) handles messages, buttons and `/recipe`; imports still run in the import worker, which posts the card | Slack's 3 s ack; the same import path as the web |
+| Alerts | SNS ops topic → ops-notifier Lambda → `slack/ops_channel` (logged only until set) | Owner: alerts post to Slack |
+| Not yet | Ratings, tags, cook next, search, feedback/variations, grocery list buttons | Arrive with phases 5–7 |

@@ -21,8 +21,11 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
     SSRF-safe fetch, `html.py` JSON-LD + readable text, `media.py` uploads + type checks, `pdf.py`, `video.py`
     ffmpeg stills, `transcribe.py`, `social.py` yt-dlp), `blobs.py` (S3 + in-memory twin), `llm.py` (Claude on Bedrock, structured output, fallbacks; `FAKE` in tests),
     `usage.py` (daily limits), `config/models.json` (the only place model ids live), `prompts/extract.md`
+  - `slack/` — `api.py` (Web API client; `FAKE` in tests), `verify.py`, `links.py` (Slack user ↔ person by email,
+    channel ↔ cookbook), `blocks.py` (cards), `render.py` (table PNG), `notify.py` (import results → thread)
   - `handlers/` — Lambda entry points: `web_api` (routes listed in its docstring), `import_worker` (runs import
-    jobs; ffmpeg layer, 15 min), `cognito_google` (custom
+    jobs; ffmpeg layer, 15 min), `slack_ingress` (verify + ack + enqueue), `slack_worker` (messages, buttons,
+    `/recipe`), `ops_notifier` (SNS → Slack ops channel), `cognito_google` (custom
     resource: Google IdP from SSM), `site_deployer` (custom resource: publish the SPA zip)
   - `db.py` — DynamoDB + identical in-memory twin (`put_new`, `put_if_revision`, `update_if` are the only
     concurrency primitives); `settings.py` — env vars
@@ -60,4 +63,7 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
 4. Google OAuth client (Google Cloud console, Web application): JS origin `https://<WebAuthDomain>`, redirect
    `https://<WebAuthDomain>/oauth2/idpresponse`. Then SSM SecureStrings `/recipeagent/web/google_client_id` and
    `/recipeagent/google-oauth` = `{"client_secret": "…"}`, and re-run the pipeline — the build turns Google on.
-5. Optional: SSM `/recipeagent/ops/alert_email` (String) → budget/alarm emails (confirm the SNS subscription).
+5. Slack app: create from `slack/manifest.yaml`, install to the workspace, then SSM SecureStrings
+   `/recipeagent/slack/bot_token` (xoxb-…) and `/recipeagent/slack/signing_secret`, then
+   `python scripts/slack_setup.py --ops-channel <channel id>` (saves `slack/team_id` and `slack/ops_channel`).
+   In Slack: `/invite @recipes` to a channel and `/recipe link <cookbook>`; DMs work without linking.

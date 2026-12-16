@@ -370,6 +370,10 @@ Resources:
               Effect: Allow
               Action: [transcribe:StartTranscriptionJob, transcribe:GetTranscriptionJob]
               Resource: "*"
+            - Sid: SlackNotify   # post import results back to Slack threads
+              Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/slack/*
       EventInvokeConfig:
         MaximumRetryAttempts: 1
         MaximumEventAgeInSeconds: 3600
@@ -386,6 +390,112 @@ Resources:
       Period: 900
       EvaluationPeriods: 1
       Threshold: 2
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OpsTopic]
+
+  # ── Slack: ingress (ack < 3 s) → SQS FIFO (group = channel) → worker ─────
+  SlackDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      FifoQueue: true
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  SlackQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      FifoQueue: true
+      VisibilityTimeout: 720
+      SqsManagedSseEnabled: true
+      RedrivePolicy: { deadLetterTargetArn: !GetAtt SlackDLQ.Arn, maxReceiveCount: 3 }
+
+  SlackIngressFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub recipeagent-${Stage}-slack-ingress
+      Handler: recipeagent.handlers.slack_ingress.handler
+      MemorySize: 512
+      Timeout: 10
+      LoggingConfig: { LogGroup: !Ref SlackIngressLogs }
+      Environment:
+        Variables:
+          SLACK_QUEUE_URL: !Ref SlackQueue
+      Policies:
+        - SQSSendMessagePolicy: { QueueName: !GetAtt SlackQueue.QueueName }
+        - DynamoDBCrudPolicy: { TableName: !Ref EventsTable }
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/slack/*
+      Events:
+        Slack:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WebApi
+            Path: /api/slack/events
+            Method: POST
+            Auth: { Authorizer: NONE }       # Slack signs requests (HMAC checked in the handler)
+
+  SlackWorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub recipeagent-${Stage}-slack-worker
+      Handler: recipeagent.handlers.slack_worker.handler
+      MemorySize: 1024
+      Timeout: 120
+      LoggingConfig: { LogGroup: !Ref SlackWorkerLogs }
+      Environment:
+        Variables:
+          IMPORT_WORKER: !Ref ImportWorkerFunction
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref DataTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref EventsTable }
+        - S3CrudPolicy: { BucketName: !Ref DataBucket }
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/slack/*
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt ImportWorkerFunction.Arn
+      Events:
+        Queue:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt SlackQueue.Arn
+            BatchSize: 1
+            FunctionResponseTypes: [ReportBatchItemFailures]
+
+  OpsNotifierFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub recipeagent-${Stage}-ops-notifier
+      Handler: recipeagent.handlers.ops_notifier.handler
+      MemorySize: 256
+      LoggingConfig: { LogGroup: !Ref OpsNotifierLogs }
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/slack/*
+      Events:
+        Ops:
+          Type: SNS
+          Properties: { Topic: !Ref OpsTopic }
+
+  SlackDLQAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub recipeagent-${Stage}-slack-dlq
+      AlarmDescription: Slack work failed three times and was parked in the dead-letter queue
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{ Name: QueueName, Value: !GetAtt SlackDLQ.QueueName }]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
       AlarmActions: [!Ref OpsTopic]
@@ -544,6 +654,15 @@ Resources:
   WebApiLogs:
     Type: AWS::Logs::LogGroup
     Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/web-api", RetentionInDays: 30 }
+  SlackIngressLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/slack-ingress", RetentionInDays: 30 }
+  SlackWorkerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/slack-worker", RetentionInDays: 30 }
+  OpsNotifierLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/ops-notifier", RetentionInDays: 30 }
   ImportWorkerLogs:
     Type: AWS::Logs::LogGroup
     Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/import-worker", RetentionInDays: 30 }
@@ -552,6 +671,9 @@ Resources:
     Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/site-deployer", RetentionInDays: 14 }
 
 Outputs:
+  SlackRequestUrl:
+    Description: Request URL for the Slack app (events, slash command, interactivity) — slack/manifest.yaml
+    Value: !Sub https://${SiteDomain}/api/slack/events
   SiteDistributionDomain:
     Description: DNS is external — CNAME SiteDomain and each RedirectDomain to this
     Value: !GetAtt SiteDistribution.DomainName

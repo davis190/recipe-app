@@ -1,0 +1,46 @@
+# Slack app manifest — https://api.slack.com/apps → "Create New App" → "From a manifest" → this workspace.
+# The request URL is the recipeagent-prod stack output SlackRequestUrl (CloudFront → /api/slack/events).
+display_information:
+  name: Recipes
+  description: Send a recipe from anywhere — link, photos, PDF, video or text — and get it back in one format.
+  background_color: "#2f7a4d"
+features:
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true            # DM the bot: recipes go to your "My recipes"
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: recipes
+    always_online: true
+  slash_commands:
+    - command: /recipe
+      url: https://recipes.claytondavis.dev/api/slack/events
+      description: Link this channel to a cookbook, check status, help
+      usage_hint: "link <cookbook> | unlink | status | help"
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - channels:history        # messages in public channels the bot is in (only linked channels are acted on)
+      - groups:history          # same for private channels
+      - im:history              # direct messages to the bot
+      - chat:write              # recipe cards and replies
+      - commands                # /recipe
+      - files:read              # photos, PDFs, videos attached to messages
+      - files:write             # the recipe table image on cards
+      - reactions:write         # ⏳ / ✅ / ❌ on the message being imported
+      - users:read
+      - users:read.email        # match a Slack user to their recipes account by email
+settings:
+  event_subscriptions:
+    request_url: https://recipes.claytondavis.dev/api/slack/events
+    bot_events:
+      - message.channels
+      - message.groups
+      - message.im
+  interactivity:
+    is_enabled: true
+    request_url: https://recipes.claytondavis.dev/api/slack/events
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

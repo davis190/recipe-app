@@ -35,7 +35,6 @@ from urllib.parse import unquote
 from recipeagent import imports
 from recipeagent.domain import cookbooks, people, recipes, render
 from recipeagent.domain.errors import DomainError, Forbidden, Invalid
-from recipeagent.settings import get_settings
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -182,22 +181,8 @@ def import_start(p, e, _m):
     out = imports.start(p, b.get("cbid"), url=b.get("url"), text=b.get("text"), uploads=uploads,
                         force=bool(b.get("force")))
     if out["status"] == "queued":
-        _dispatch(out["job"]["id"])
+        imports.dispatch(out["job"]["id"])
     return out
-
-
-def _dispatch(job_id: str) -> None:
-    """Run the import in the import worker (async), or inline locally/in tests."""
-    s = get_settings()
-    if not s.is_aws:
-        imports.run(job_id)
-        return
-    import os
-
-    import boto3
-
-    boto3.client("lambda").invoke(FunctionName=os.environ["IMPORT_WORKER"], InvocationType="Event",
-                                  Payload=json.dumps({"import_job": job_id}).encode())
 
 
 def uploads_create(p, e, _m):

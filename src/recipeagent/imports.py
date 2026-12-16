@@ -60,7 +60,8 @@ def _save(j: dict) -> None:
 
 
 def start(actor: dict, cbid: str, *, url: str | None = None, text: str | None = None,
-          uploads: list[str] | None = None, force: bool = False) -> dict:
+          uploads: list[str] | None = None, force: bool = False, notify: dict | None = None) -> dict:
+    """Queue an import. `notify` = {"slack": {"team", "channel", "ts"}} posts the result in that thread."""
     cookbooks.require(actor, cbid, "editor")
     url, text, uploads = (url or "").strip(), (text or "").strip(), list(uploads or [])
     if sum(bool(x) for x in (url, text, uploads)) != 1:
@@ -84,9 +85,24 @@ def start(actor: dict, cbid: str, *, url: str | None = None, text: str | None = 
     j = {"pk": f"JOB#{job_id}", "sk": "META", "id": job_id, "pid": actor["pid"], "cbid": cbid, "kind": kind,
          "url": url or None, "text": text or None, "uploads": uploads or None, "status": "queued",
          "created_at": ids.now(), "ttl": int(time.time()) + 30 * 86400}
+    if notify:
+        j["notify"] = notify
     _save(j)
     usage.record(actor["pid"], imports=1)
     return {"status": "queued", "job": public(j)}
+
+
+def dispatch(job_id: str) -> None:
+    """Run the import in the import worker (async invoke), or inline locally and in tests."""
+    from recipeagent.settings import get_settings
+
+    if not get_settings().is_aws:
+        run(job_id)
+        return
+    import boto3
+
+    boto3.client("lambda").invoke(FunctionName=os.environ["IMPORT_WORKER"], InvocationType="Event",
+                                  Payload=json.dumps({"import_job": job_id}).encode())
 
 
 def get(actor: dict, job_id: str) -> dict:
@@ -296,6 +312,13 @@ def run(job_id: str) -> dict:
     _save(j)
     log.info(json.dumps({"event": "import", "job": job_id, "kind": j["kind"], "status": j["status"],
                          "recipes": len(j.get("recipes") or []), "model": j.get("model"), "usd": j.get("usd")}))
+    if (j.get("notify") or {}).get("slack"):
+        try:
+            from recipeagent.slack import notify
+
+            notify.import_finished(j)
+        except Exception:
+            log.exception("slack notify failed")       # the import itself succeeded or failed already
     return public(j)
 
 
