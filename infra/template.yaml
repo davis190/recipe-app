@@ -349,7 +349,7 @@ Resources:
       MemorySize: 2048
       Timeout: 900
       EphemeralStorage: { Size: 4096 }
-      Layers: [!Ref DepsLayer, !Ref FfmpegLayer]
+      Layers: [!Ref FfmpegLayer]          # plus DepsLayer from Globals (SAM appends)
       LoggingConfig: { LogGroup: !Ref ImportWorkerLogs }
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Ref DataTable }
