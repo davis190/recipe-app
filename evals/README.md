@@ -23,9 +23,10 @@ Because we wrote every source, grading checks the **true source text**, not the 
 | Adversarial | instructions injected in a page comment (W04) and in pasted text (T05) |
 | Tags (G) | existing vocabulary; acceptable and forbidden picks (diet tags on the wrong dish) |
 | Variations (X) | feedback → diff; standing preference or not; preference-conflict probe; a tree-nut allergy |
+| Grocery picks (S) | a recipe's lines with a store's products: patties vs ground beef, candy vs baking chocolate, hummus vs chickpeas, nothing fits (saffron), and catalog text that tries to instruct the model (S03, critical) |
 
 H cases need a handwriting font (macOS has them); elsewhere they're reported as pending.
-`SMOKE` (10 cases) is the deploy gate's set.
+`SMOKE` (11 cases) is the deploy gate's set.
 
 ## Grading (`grade.py`)
 **Critical** (any one fails the case and blocks the deploy):
@@ -38,7 +39,7 @@ H cases need a handwriting font (macOS has them); elsewhere they're reported as 
 
 **Metrics:** ingredients correct (name + qty + unit, of all gold — SPEC target ≥ 95%), recall, precision, metric
 grams, step coverage, table-valid rate (target ≥ 85%), servings, total time, split/merge, tag precision,
-preference detection and conflict precision/recall, and the judge's 0–4 for variations (addresses / minimal /
+preference detection and conflict precision/recall, grocery picks right (`shop_accuracy`) and forbidden picks, and the judge's 0–4 for variations (addresses / minimal /
 cookable). A case may list `alternatives` — another faithful reading (a sauce kept as a component).
 
 The judge (`judge` role in `config/models.json`, pinned, never a candidate) only grades variations.
@@ -63,7 +64,7 @@ Change `config/models.json` only with a result like that, and note it in `docs/D
 
 ## The deploy gate
 `infra/buildspec.yml` runs `--suite smoke --gate` after the unit tests whenever the fingerprint changes
-(prompts, `models.json`, `schema.py`, `tags.py`, `variations.py`, `imports.py`, `llm.py`, and the eval
+(prompts, `models.json`, `schema.py`, `tags.py`, `variations.py`, `shopping.py`, `imports.py`, `llm.py`, and the eval
 cases/grader/runner). Errors and critical failures block; metric misses are reported only. A passing run
 stores the fingerprint in `s3://<artifact bucket>/evals/smoke-fingerprint`.
 

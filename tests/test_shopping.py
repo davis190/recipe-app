@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from recipeagent import db, kroger
+from recipeagent import db, kroger, llm
 from recipeagent.domain import cookbooks, grocery, recipes, schema, shopping
 from recipeagent.domain.errors import Forbidden, Invalid, NotFound
 from recipeagent.handlers import web_api
@@ -307,3 +307,41 @@ def test_routes(sign_in, fake):
     s, b = call("POST", "/api/shop/cart", {"items": [{"upc": "9000000005", "quantity": 1}]})
     assert s == 200 and b["added"] == 1
     assert call("DELETE", "/api/shop")[1]["linked"] is False
+
+
+def test_model_picks_among_available_products_and_code_checks_the_answer(sign_in, fake, monkeypatch):
+    p = _linked(sign_in, fake)
+    rid, doc = _recipe(p)
+    seen = {}
+
+    def shopper(role, system, content):
+        text = content[0]["text"]
+        seen["text"] = text
+        lines = [ln for ln in text.splitlines() if ". Recipe line:" in ln]
+        n = {name: int(ln.split(".")[0]) for ln in lines for name in ("kidney beans", "ground beef", "diced tomatoes")
+             if ln.endswith(name)}
+        return {"picks": [{"item": n["kidney beans"], "choice": 1, "reason": "plain kidney beans"},
+                          {"item": n["ground beef"], "choice": 0, "reason": "none fit"},
+                          {"item": n["diced tomatoes"], "choice": 9, "reason": "out of range"},
+                          {"item": 99, "choice": 1, "reason": "no such line"}]}
+
+    monkeypatch.setitem(llm.FAKE_ROLES, "shopper", shopper)
+    out = {i["item"]: i for i in shopping.match(p, rid, doc, scale=1, system="us")["items"]}
+    beans = out["kidney beans"]
+    assert beans["products"][beans["pick"]]["upc"] == "9000000006" and beans["by"] == "ai"   # only the in-stock one was offered
+    assert "Light Red Kidney Beans" not in seen["text"]                    # out of stock: never shown to the model
+    assert out["ground beef"]["pick"] == -1                                # the model said none fit: the person chooses
+    tom = out["diced tomatoes"]
+    assert tom["pick"] == 0 and "by" not in tom                            # bad answer ignored: code pick stands
+    assert "water" not in seen["text"]
+
+
+def test_remembered_picks_skip_the_model(sign_in, fake, monkeypatch):
+    p = _linked(sign_in, fake)
+    rid, doc = _recipe(p)
+    beans = next(i for i in shopping.match(p, rid, doc, scale=1, system="us")["items"] if i["item"] == "kidney beans")
+    shopping.add(p, [{"key": beans["key"], "upc": "9000000006", "quantity": 2}])
+    asked = []
+    monkeypatch.setitem(llm.FAKE_ROLES, "shopper", lambda r, s, c: asked.append(c[0]["text"]) or {"picks": []})
+    shopping.match(p, rid, doc, scale=1, system="us")
+    assert "kidney beans" not in asked[0] and "ground beef" in asked[0]

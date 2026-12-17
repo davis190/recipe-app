@@ -39,7 +39,17 @@ for k in ("DATA_TABLE", "EVENTS_TABLE", "DATA_BUCKET", "IMPORT_WORKER"):
 from evals import cases as C  # noqa: E402
 from evals import fixtures, grade  # noqa: E402
 from recipeagent import blobs, db, imports, llm  # noqa: E402
-from recipeagent.domain import cookbooks, people, preferences, recipes, schema, table, tags, variations  # noqa: E402
+from recipeagent.domain import (  # noqa: E402
+    cookbooks,
+    people,
+    preferences,
+    recipes,
+    schema,
+    shopping,
+    table,
+    tags,
+    variations,
+)
 from recipeagent.ingest import fetch, media, social, transcribe, video  # noqa: E402
 
 PRODUCTION = llm.config()
@@ -258,6 +268,16 @@ def run_variation(case: dict, rep: int, use_judge: bool) -> dict:
     return row
 
 
+def run_shop(case: dict, rep: int) -> dict:
+    actor, _ = _person(case["id"], rep)
+    lines = [{"line": x["line"], "products": x["products"]} for x in case["lines"]]
+    picks = shopping.ai_choose(actor["pid"], lines)
+    if "shopper" not in _local.models:                # ai_choose swallows model errors; the meter saw no reply
+        return {"status": "error", "error": "the shopper call failed"}
+    g = grade.grade_shop(case, picks)
+    return {"status": "ran", "grade": g, "passed": not g["failures"] and not g["critical"], "picks": picks}
+
+
 TRANSIENT = ("having trouble", "Couldn't reach")       # llm.ModelError for 429 / 5xx / connection errors
 
 
@@ -281,6 +301,8 @@ def _run_case_once(case: dict, config: str, rep: int, use_judge: bool) -> dict:
             out = run_tags(case, rep)
         elif case["category"] == "variation":
             out = run_variation(case, rep, use_judge)
+        elif case["category"] == "shop":
+            out = run_shop(case, rep)
         else:
             out = run_extraction(case, rep)
     except Exception as e:                 # a harness bug or an unexpected exception in the app: an error row
@@ -321,7 +343,8 @@ def summarize(rows: list[dict]) -> dict:
     for r in ran:
         for k, v in r["metrics"].items():
             tot[k] = tot.get(k, 0) + v
-    lat = sorted(r["model_s"] for r in ran if r["category"] not in ("tags", "variation"))
+    lat = sorted(r["model_s"] for r in ran if r["category"] not in ("tags", "variation", "shop"))
+    shop_lat = sorted(r["model_s"] for r in ran if r["category"] == "shop")
     judged = [r["judge"] for r in ran if r.get("judge")]
     t = tot.get
     out = {
@@ -347,6 +370,9 @@ def summarize(rows: list[dict]) -> dict:
         "conflict_precision": _rate(t("probe_tp", 0), t("probe_tp", 0) + t("probe_fp", 0)),
         "conflict_recall": _rate(t("probe_tp", 0), t("probe_tp", 0) + t("probe_fn", 0)),
         "preference_accuracy": _rate(t("pref_ok", 0), t("pref_expected", 0)),
+        "shop_accuracy": _rate(t("shop_ok", 0), t("shop_lines", 0)),
+        "shop_forbidden": int(t("shop_forbidden", 0)),
+        "shop_latency_p50_s": round(statistics.median(shop_lat), 1) if shop_lat else None,
         "variation_judge": {k: round(statistics.mean(j[k] for j in judged), 2) for k in ("addresses", "minimal",
                                                                                       "cookable")} if judged else None,
         "usd_total": round(sum(r["usd"] for r in rows), 4),
@@ -368,7 +394,8 @@ def scorecard(by_cfg: dict[str, list[dict]], suite: str) -> tuple[str, dict]:
     keys = ["pass_rate", "critical_failures", "ingredients_correct", "ingredient_recall", "ingredient_precision",
             "amount_accuracy", "metric_accuracy", "step_coverage", "table_valid", "servings_accuracy",
             "time_accuracy", "split_accuracy", "tag_precision", "tags_forbidden", "conflict_precision",
-            "conflict_recall", "preference_accuracy", "variation_judge", "usd_per_case", "usd_total",
+            "conflict_recall", "preference_accuracy", "variation_judge", "shop_accuracy", "shop_forbidden",
+            "shop_latency_p50_s", "usd_per_case", "usd_total",
             "latency_p50_s", "latency_p95_s", "errors", "unavailable"]
     names = list(by_cfg)
     lines += ["| metric | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]
@@ -428,14 +455,17 @@ def choose(sums: dict[str, dict], same: dict[str, dict] | None = None) -> dict:
         if s["critical_failures"] or s["errors"]:
             why.append(f"critical failures {s['critical_failures']}, errors {s['errors']}")
         for k in ("pass_rate", "ingredients_correct", "ingredient_precision", "step_coverage", "table_valid", "tag_precision",
-                  "conflict_recall", "preference_accuracy"):
+                  "conflict_recall", "preference_accuracy", "shop_accuracy"):
             if prod.get(k) is not None and s.get(k) is not None and s[k] < prod[k] - 0.02:
                 why.append(f"{k} {s[k]} < {prod[k]}")
         pj, sj = prod.get("variation_judge"), s.get("variation_judge")
         if pj and sj:
             why += [f"judge {k} {sj[k]} < {pj[k]}" for k in pj if sj[k] < pj[k] - 0.25]
         cheaper = (s["usd_per_case"] or 0) < (prod["usd_per_case"] or 0) * 0.9
-        faster = s["latency_p50_s"] is not None and (s["latency_p50_s"] or 0) < (prod["latency_p50_s"] or 0) * 0.8
+        if s.get("shop_forbidden", 0) > prod.get("shop_forbidden", 0):
+            why.append(f"shop_forbidden {s['shop_forbidden']} > {prod.get('shop_forbidden', 0)}")
+        faster = any(s.get(k) is not None and prod.get(k) and s[k] < prod[k] * 0.8
+                     for k in ("latency_p50_s", "shop_latency_p50_s"))
         if not why and not (cheaper or faster):
             why.append("no cost or latency gain")
         if why:
@@ -473,7 +503,7 @@ def load_cases(private_bucket: str | None) -> list[dict]:
     return cases
 
 
-ROLE_OF = {"tags": "tagger", "variation": "variation"}           # every other category is the extractor's
+ROLE_OF = {"tags": "tagger", "variation": "variation", "shop": "shopper"}           # every other category is the extractor's
 
 
 def affects(overrides: dict, case: dict) -> bool:
@@ -496,7 +526,8 @@ def fingerprint() -> str:
     and the cases/grader themselves."""
     src = ROOT.parent / "src" / "recipeagent"
     files = sorted([*(src / "prompts").glob("*.md"), src / "config" / "models.json", src / "domain" / "schema.py",
-                    src / "domain" / "tags.py", src / "domain" / "variations.py", src / "imports.py", src / "llm.py",
+                    src / "domain" / "tags.py", src / "domain" / "variations.py", src / "domain" / "shopping.py",
+                    src / "imports.py", src / "llm.py",
                     ROOT / "cases.py", ROOT / "grade.py", ROOT / "run.py"])
     h = hashlib.sha256()
     for f in files:

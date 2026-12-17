@@ -12,7 +12,7 @@ def no_tagger(monkeypatch):
     """The tagger runs after every import; tests that aren't about tags get no tags (and no model call)."""
     from recipeagent import llm
 
-    monkeypatch.setattr(llm, "FAKE_ROLES", {"tagger": lambda *a: {"tags": []}})
+    monkeypatch.setattr(llm, "FAKE_ROLES", {"tagger": lambda *a: {"tags": []}, "shopper": lambda *a: {"picks": []}})
 
 
 @pytest.fixture(autouse=True)

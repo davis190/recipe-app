@@ -1,5 +1,5 @@
 {
-  "_comment": "The only place model ids live. Change a role's model only with eval results (evals/, phase 9). Prices are USD per 1M tokens (in, out), used for the spend caps. 2026-12-16: the 5.5 / 5 / Opus 4.8 models return 403 for this account even with Marketplace agreements accepted; Opus 4.6 and Sonnet 4.6 work on bedrock-runtime. Thinking is off for the extractor: with adaptive thinking, Bedrock rejects the extraction schema's compiled grammar as too large. The judge role grades eval variations only; it is pinned and never a candidate. Candidates are what `python -m evals.run --suite matrix` compares against production (a role's fields override production's).",
+  "_comment": "The only place model ids live. Change a role's model only with eval results (evals/, phase 9). Prices are USD per 1M tokens (in, out), used for the spend caps. 2026-12-16: the 5.5 / 5 / Opus 4.8 models return 403 for this account even with Marketplace agreements accepted; Opus 4.6 and Sonnet 4.6 work on bedrock-runtime. Thinking is off for the extractor: with adaptive thinking, Bedrock rejects the extraction schema's compiled grammar as too large. The judge role grades eval variations only; it is pinned and never a candidate. Candidates are what `python -m evals.run --suite matrix` compares against production (a role's fields override production's). shopper (grocery product picks, 2026-12-17): Haiku 4.5 \u2014 S01\u2013S03 \u00d73: 100% lines right, 0 forbidden, $0.002/list; Sonnet 4.6 the same at $0.005 (2.0 s vs 3.0 s p50).",
   "roles": {
     "extractor": {
       "model": "us.anthropic.claude-opus-4-6-v1",
@@ -24,6 +24,11 @@
       "model": "us.anthropic.claude-opus-4-6-v1",
       "endpoint": "runtime",
       "effort": "medium",
+      "max_tokens": 4000
+    },
+    "shopper": {
+      "model": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+      "endpoint": "runtime",
       "max_tokens": 4000
     }
   },
@@ -51,6 +56,14 @@
         "effort": "medium",
         "max_tokens": 16000,
         "thinking": "adaptive"
+      }
+    ],
+    "shopper": [
+      {
+        "model": "us.anthropic.claude-sonnet-4-6",
+        "endpoint": "runtime",
+        "effort": "low",
+        "max_tokens": 4000
       }
     ]
   },
@@ -101,6 +114,12 @@
       "variation": {
         "model": "anthropic.claude-opus-5-5",
         "endpoint": "mantle"
+      }
+    },
+    "sonnet-4.6-shopper": {
+      "shopper": {
+        "model": "us.anthropic.claude-sonnet-4-6",
+        "effort": "low"
       }
     }
   }

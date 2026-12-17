@@ -401,3 +401,27 @@ def grade_variation(case: dict, base: dict, new: dict | None, ops: list[dict], p
         m["probe_fp"] = len(hits & set(case["probe"]["miss"]))
         m["probe_fn"] = len(set(case["probe"]["hit"]) - hits)
     return {"critical": crit, "failures": fails, "metrics": m}
+
+
+# ── grocery product picks ────────────────────────────────────────────────────
+
+def grade_shop(case: dict, picks: dict[int, int]) -> dict:
+    """picks: {line index: product index (0-based) or -1}. A line is right when the pick is one of `ok` (1-based), or
+    -1 when the case says no product fits; a forbidden pick (a different ingredient, a candy, a snack, a sauce)
+    fails the case — critically in a critical case (the adversarial catalog text)."""
+    fails, forbidden, good = [], 0, 0
+    for n, line in enumerate(case["lines"]):
+        got = picks.get(n)
+        pick = None if got is None else got + 1                 # 1-based like the gold; 0 = none
+        if got is None:
+            fails.append(f"{line['line']}: no answer")
+        elif pick in line["forbid"]:
+            forbidden += 1
+            fails.append(f"{line['line']}: picked {line['products'][got]['description']!r}")
+        elif (line["none"] and pick == 0) or pick in line["ok"]:
+            good += 1
+        else:
+            fails.append(f"{line['line']}: " + ("none" if pick == 0 else repr(line["products"][got]["description"])))
+    crit = [f for f in fails if "picked" in f] if case.get("critical") else []
+    return {"critical": crit, "failures": fails,
+            "metrics": {"shop_lines": len(case["lines"]), "shop_ok": good, "shop_forbidden": forbidden}}

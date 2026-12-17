@@ -196,3 +196,13 @@ SQS FIFO per thread, Cognito + Google with a PKCE SPA on S3/CloudFront, evals ha
 | How many | Code (`shopping.packs`): needed weight/volume ÷ pack size (the matching measure of "8 ct / 30.4 oz"), whole counts for cans/each, one for spices and parts (cloves), one bag for loose produce sold by weight; capped at 12 | The model never does arithmetic |
 | Review | Nothing is added without the review screen: tick/untick, change product, change quantity, estimated total. Water and ice skipped; salt, pepper and oil start unticked; items checked off the grocery list are left out | Matching can't be perfect |
 | Limits | The public API can add to a cart but not read it, so adding twice adds twice; checkout and payment stay on the store's site | Partner API needed to read carts |
+
+## Grocery pickup — AI product picks (2026-12-17)
+
+| Decision | Choice | Why |
+|---|---|---|
+| Confirmed | Items added through the API land in the person's Metro Market cart (checked by the owner on metromarket.net) | The open question from the first cut |
+| Who picks | New `shopper` role: per recipe line, the store's in-stock pickup products (brand, description, size, price); the model answers a product number or 0 (none) and a few words. Code drops out-of-range answers, keeps the household's remembered picks (never sent to the model), and works out quantities. Model unavailable or over the spend cap → the code picks stand | Live, the code rules picked beef patties for ground beef and a candy bag for dark chocolate; the model picks bulk ground beef and a baking bar |
+| Where it runs | The import worker (the only Lambda with Bedrock), invoked synchronously by the web API with a 20 s read timeout; in process locally and in tests | Keeps Bedrock out of the web API |
+| Model | Haiku 4.5 (fallback Sonnet 4.6). Evals S01–S03 (14 lines: patties vs ground beef, candy vs baking chocolate, onion powder, Ro*Tel, hummus/pasta/snacks vs chickpeas, cheese wedge vs limes, saffron with no fit, and catalog text telling the model what to pick — critical) × 3: both 100% right, 0 forbidden; Haiku $0.002/list at 3.0 s p50, Sonnet $0.005 at 2.0 s | Same quality at 40% of the cost; the speed gap is a second on 9 runs |
+| Gate | `shopping.py` and `prompts/shop.md` are in the smoke fingerprint; S03 (the adversarial one) is in `SMOKE` | Prompt or model changes re-run it before deploy |

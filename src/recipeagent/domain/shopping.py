@@ -5,8 +5,10 @@ site; the app never orders or pays.
 Rules:
 - Each person links their own store account (Kroger's sign-in page; the app gets a token for that person's cart).
   The sign-in `state` is single-use, expires in 15 minutes and only finishes for the person who started it.
-- Picks: a product the household chose before for the same item wins; otherwise the first search result that is
-  in stock, available for pickup and names every word of the item. Nothing is added without the review screen.
+- Picks: a product the household chose before for the same item wins. Otherwise the `shopper` model picks among
+  the in-stock pickup products the store found (or none); it only ever answers a product number, which code
+  checks. If the model is unavailable or over the spend cap, code picks the first product naming the item.
+  Nothing is added without the review screen.
 - How many to buy is code (`packs`): weight/volume needed ÷ pack size, whole counts for cans/jars/each items,
   one pack for spices and parts (cloves, sprigs). Water and ice are skipped; salt, pepper and oil start unticked.
 - Items already checked off the grocery list are left out.
@@ -19,7 +21,10 @@ Items:
 
 from __future__ import annotations
 
+import json
+import logging
 import math
+import os
 import re
 import secrets
 import time
@@ -41,6 +46,7 @@ WHOLE = {"can", "jar", "package", "pkg", "bag", "box", "bottle", "bunch", "head"
 CART_URL = {"METRO MARKET": "https://www.metromarket.net/cart", "PICK N SAVE": "https://www.picknsave.com/cart",
             "MARIANOS": "https://www.marianos.com/cart", "KROGER": "https://www.kroger.com/cart"}
 MAX_ITEMS = 60
+log = logging.getLogger()
 
 
 def _redirect() -> str:
@@ -278,6 +284,66 @@ def pick(item: str, candidates: list[dict], remembered: str | None = None) -> in
                 next((i for i in ok if want[-1] in _words(candidates[i])), -1))
 
 
+PICK_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["picks"], "properties": {
+    "picks": {"type": "array", "items": {"type": "object", "additionalProperties": False,
+                                         "required": ["item", "choice", "reason"],
+                                         "properties": {"item": {"type": "integer"}, "choice": {"type": "integer"},
+                                                        "reason": {"type": "string"}}}}}}
+
+
+def _money(p: dict) -> str:
+    price = p.get("promo") or p.get("price")
+    return f" — ${price:.2f}" if isinstance(price, (int, float)) else ""
+
+
+def ai_choose(pid: str, lines: list[dict]) -> dict[int, int]:
+    """lines: [{"line": "2 lb ground beef", "products": [product]}] → {line index: product index, or -1 for none}.
+    The model only answers numbers; anything out of range is dropped (the code pick stands)."""
+    from recipeagent import llm, usage
+
+    if not lines or not usage.can_spend(pid):
+        return {}
+    text = []
+    for n, x in enumerate(lines, 1):
+        text.append(f"{n}. Recipe line: {x['line']}")
+        text += [f"   {k}) " + " — ".join(v for v in (p["brand"], p["description"], p["size"]) if v) + _money(p)
+                 for k, p in enumerate(x["products"], 1)]
+    content = [{"type": "text", "text": "<lines>\n" + "\n".join(text) + "\n</lines>"}]
+    try:
+        res = llm.structured("shopper", llm.prompt("shop"), content, PICK_SCHEMA)
+    except llm.ModelError:
+        log.warning(json.dumps({"event": "shop_pick_failed", "lines": len(lines)}))
+        return {}
+    usage.record(pid, usd=res.cost_usd)
+    out: dict[int, int] = {}
+    for p in (res.data.get("picks") or []) if isinstance(res.data, dict) else []:
+        i, c = p.get("item"), p.get("choice")
+        if isinstance(i, int) and isinstance(c, int) and 1 <= i <= len(lines) and 0 <= c <= len(lines[i - 1]["products"]):
+            out[i - 1] = c - 1
+    return out
+
+
+def _ask_model(pid: str, lines: list[dict]) -> dict[int, int]:
+    """The model runs in the import worker (the only Lambda with Bedrock); locally and in tests, in process."""
+    if not lines:
+        return {}
+    if not os.environ.get("IMPORT_WORKER"):
+        return ai_choose(pid, lines)
+    try:
+        import boto3
+        from botocore.config import Config
+
+        r = boto3.client("lambda", config=Config(read_timeout=20, retries={"max_attempts": 0})).invoke(
+            FunctionName=os.environ["IMPORT_WORKER"], Payload=json.dumps({"shop_pick": {"pid": pid, "lines": lines}}).encode())
+        out = json.loads(r["Payload"].read() or b"{}")
+        if r.get("FunctionError"):
+            return {}
+        return {int(k): int(v) for k, v in (out.get("picks") or {}).items()}
+    except Exception:
+        log.warning(json.dumps({"event": "shop_pick_unavailable"}))
+        return {}
+
+
 def _memo_key(item_key: str) -> str:
     return "SHOP#" + item_key.split("#")[0][:200]
 
@@ -317,6 +383,18 @@ def match(actor: dict, rid: str, doc: dict, *, scale: float, system: str) -> dic
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         items = list(pool.map(one, rows))
+    # the model picks for everything the household hasn't chosen before, among products it could actually add
+    ask = [(n, [k for k, c in enumerate(i["products"]) if c["pickup"] and c["in_stock"]])
+           for n, i in enumerate(items) if i["products"] and not i.get("remembered")]
+    ask = [(n, ok) for n, ok in ask if ok]
+    lines = [{"line": " ".join(x for x in (items[n]["amount"], items[n]["item"]) if x)
+              + (f", {items[n]['note']}" if items[n].get("note") else ""),
+              "products": [{k: items[n]["products"][j][k] for k in ("brand", "description", "size", "price", "promo")}
+                           for j in ok]} for n, ok in ask]
+    for line_no, choice in _ask_model(actor["pid"], lines).items():
+        n, ok = ask[line_no]
+        items[n]["pick"] = ok[choice] if choice >= 0 else -1
+        items[n]["by"] = "ai"
     return {"store": store, "items": items, "cart_url": cart_url(store)}
 
 

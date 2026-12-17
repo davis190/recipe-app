@@ -17,14 +17,14 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
     `ids.py`, `errors.py` (DomainError → HTTP status), `recipes.py` (recipes in several cookbooks, versions,
     corrections), `tags.py` (tags per cookbook, the AI tagger's rules, cook next), `ratings.py` (ratings +
     who sees them), `variations.py` (feedback, suggested variations as diffs applied by code, versions, pin, inbox),
-    `preferences.py` (house preferences + conflicts), `grocery.py` (grocery list + check-offs), `shopping.py` (online grocery cart: store link, picks, packs to buy, add for pickup), `shares.py` (public
+    `preferences.py` (house preferences + conflicts), `grocery.py` (grocery list + check-offs), `shopping.py` (online grocery cart: store link, product picks — the `shopper` model chooses among the store's products, code checks it — packs to buy, add for pickup), `shares.py` (public
     share links), `nutrition.py` (healthagent nutrition per version, Log as meal — who sees it), `search.py` (word search + filters), `dedupe.py` (looks-like-the-same-dish), `schema.py` (extraction JSON schema + `normalize`: grounding, provenance, derived values, review
     list), `table.py` (tabular layout from the step graph), `units.py` (all unit math), `render.py` (display view)
   - `imports.py` (import jobs: Source → extract → normalize → save + keep media), `ingest/` (`fetch.py`
     SSRF-safe fetch, `html.py` JSON-LD + readable text, `media.py` uploads + type checks, `pdf.py`, `video.py`
     ffmpeg stills, `transcribe.py`, `social.py` yt-dlp), `blobs.py` (S3 + in-memory twin), `llm.py` (Claude on Bedrock, structured output, fallbacks; `FAKE` in tests),
     `usage.py` (daily limits), `kroger.py` (Kroger API — Metro Market and Kroger's other stores: stores, products, cart add; `FAKE` in tests), `health.py` (healthagent client: assume role → cross-account invoke; `FAKE` in tests),
-    `contract.py` + `config/health_contract.json` (the shared healthagent contract — identical file in both repos), `config/models.json` (the only place model ids live), `prompts/` (extract, tag, variation)
+    `contract.py` + `config/health_contract.json` (the shared healthagent contract — identical file in both repos), `config/models.json` (the only place model ids live), `prompts/` (extract, tag, variation, shop)
   - `slack/` — `api.py` (Web API client; `FAKE` in tests), `verify.py`, `links.py` (Slack user ↔ person by email,
     channel ↔ cookbook), `blocks.py` (cards), `render.py` (table PNG), `notify.py` (import results → thread)
   - `handlers/` — Lambda entry points: `web_api` (routes listed in its docstring), `import_worker` (import jobs,
