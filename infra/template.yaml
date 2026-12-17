@@ -586,9 +586,10 @@ Resources:
               Action: ce:GetCostAndUsage
               Resource: "*"
       Events:
-        Daily:
-          Type: Schedule
-          Properties: { Schedule: "cron(0 13 * * ? *)", Description: Daily spend and usage report }
+        Daily:                # EventBridge Scheduler (the pipeline's deploy role manages scheduler:*, not events:*)
+          Type: ScheduleV2
+          Properties: { ScheduleExpression: "cron(0 13 * * ? *)", ScheduleExpressionTimezone: UTC,
+                        Description: Daily spend and usage report }
 
   SlackDLQAlarm:
     Type: AWS::CloudWatch::Alarm
