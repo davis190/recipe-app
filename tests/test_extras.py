@@ -125,3 +125,19 @@ def test_public_route_needs_no_sign_in_and_says_noindex(sign_in):
     assert g["checked"] == [key]
     g = json.loads(web_api.handler(_ev(a, "DELETE", f"/api/recipes/{rid}/grocery"), None)["body"])
     assert g["checked"] == []
+
+
+def test_recipe_view_counts_holding_cookbooks_the_caller_isnt_in(sign_in):
+    a, b = sign_in("Alex"), sign_in("Bo")
+    fam = cookbooks.create(a, "Family")["cbid"]
+    cookbooks.share(a, fam, "bo@example.test", "editor")
+    rid = add(a)                                                   # in Alex's own "My recipes"
+    recipes.add_to_cookbook(a, rid, fam)
+    mine, bos = recipes.get(a, rid), recipes.get(b, rid)
+    assert len(mine["cookbooks"]) == 2 and mine["other_cookbooks"] == 0
+    assert [c["name"] for c in bos["cookbooks"]] == ["Family"] and bos["other_cookbooks"] == 1   # a count, no names
+    assert recipes.remove_from_cookbook(b, rid, fam) is False      # still in Alex's cookbook: not deleted
+    with pytest.raises(NotFound):
+        recipes.get(b, rid)                                        # …but Bo can't see it any more
+    own = next(c["cbid"] for c in cookbooks.list_for(a["pid"]) if c["cbid"] != fam)
+    assert recipes.remove_from_cookbook(a, rid, own) is True     # the last cookbook holding it: deleted

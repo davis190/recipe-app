@@ -373,3 +373,14 @@ h2.inline { display: inline; margin: 0; }
   padding: 10px 0 2px; background: var(--bg); }
 .storepick .list { margin-top: .5rem; }
 @media (max-width: 720px) { .shopfoot { bottom: 64px; } }
+
+/* recipe ↔ cookbooks */
+.addcb { margin: .4rem 0 1rem; }
+.addcb select { max-width: 100%; }
+.addcb .row input { flex: 1 1 12rem; }
+.removeconfirm { margin: 8px 0 4px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); }
+.removeconfirm.warn { border-color: var(--danger); }
+.removeconfirm p { margin: 0 0 8px; }
+.danger-btn { display: inline-flex; align-items: center; border-radius: 12px; padding: 9px 16px; border: 0; cursor: pointer;
+  background: var(--danger); color: #fff; font-weight: 600; }
+.danger-btn:disabled { opacity: .5; }

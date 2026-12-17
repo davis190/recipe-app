@@ -306,7 +306,7 @@ def _view(p, rid: str, e: dict, n: int | None = None) -> dict:
         scale = float(q.get("scale") or 1)
     except ValueError:
         scale = 1.0
-    keys = ("rid", "meta", "version", "role", "is_owner", "cookbooks", "ratings", "raters", "similar", "house")
+    keys = ("rid", "meta", "version", "role", "is_owner", "cookbooks", "other_cookbooks", "ratings", "raters", "similar", "house")
     if r["is_owner"]:
         variations.mark_seen(p, rid)
     return {k: r[k] for k in keys} | {

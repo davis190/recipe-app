@@ -151,7 +151,8 @@ def get(actor: dict, rid: str, n: int | None = None) -> dict:
     v = version(rid, int(n) if n else m["main"])
     mine = {c["cbid"]: c for c in cookbooks.list_for(actor["pid"])}
     in_cbs = []
-    for c in cookbooks_of(rid):
+    holding = cookbooks_of(rid)
+    for c in holding:
         if c in mine:
             e = db.data().get(f"CB#{c}", f"ENTRY#{rid}") or {}
             in_cbs.append({"cbid": c, "name": mine[c]["name"], "role": mine[c]["role"],
@@ -165,6 +166,7 @@ def get(actor: dict, rid: str, n: int | None = None) -> dict:
                                          "main": v["n"] == m["main"], "summary": v.get("summary"),
                                          "based_on": v.get("based_on"), "changes": v.get("changes") or []},
             "role": role, "is_owner": m["owner"] == actor["pid"], "cookbooks": in_cbs,
+            "other_cookbooks": len(holding) - len(in_cbs),      # a count only: holding cookbooks the caller isn't in
             "ratings": ratings.for_recipe(actor, rid, v["n"]), "raters": ratings.raters(actor), "similar": similar,
             "house": preferences.conflicts(actor, rid, v["doc"], v.get("prefs_addressed"))}
 

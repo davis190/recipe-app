@@ -58,6 +58,7 @@ export interface RecipeResponse {
     media: { type: string; url: string }[] };
   version: { n: number; kind: string; revision: number; main: boolean; summary?: string | null; based_on?: number | null; changes: Change[] };
   role: Role; is_owner: boolean; cookbooks: { cbid: string; name: string; role: Role; tags: TagRef[]; cook_next: boolean }[];
+  other_cookbooks: number;   // cookbooks holding it that you aren't in (a count only)
   ratings: RatingChip[]; raters: Rater[]; similar: { rid: string; title: string }[];
   view: RecipeView;
   versions: VersionInfo[]; feedback: Feedback[]; proposals: Proposal[]; house: HouseConflict[];

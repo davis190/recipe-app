@@ -56,6 +56,9 @@ export default function Recipe() {
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"table" | "list" | null>(null);
   const [mine, setMine] = useState<CookbookSummary[]>([]);
+  const [removing, setRemoving] = useState<string | null>(null);    // cookbook whose "Remove" is being confirmed
+  const [adding, setAdding] = useState(false);                       // "New cookbook…" form open
+  const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
 
   const qs = `scale=${scale}&units=${units}${vparam ? `&v=${vparam}` : ""}`;
@@ -108,13 +111,23 @@ export default function Recipe() {
     }
     catch (e) { setError((e as Error).message); }
   };
-  const removeFrom = async (cbid: string, name: string) => {
+  const removeFrom = async (cbid: string, moveTo?: string) => {
     const last = data.cookbooks.length === 1;
-    if (!confirm(last ? `Remove from “${name}”? It's in no other cookbook you can see, so it may be deleted.` : `Remove from “${name}”?`)) return;
     try {
+      if (moveTo) await api(`/recipes/${rid}/cookbooks`, { method: "POST", body: JSON.stringify({ cbid: moveTo }) });
       const r = await api<{ deleted: boolean }>(`/recipes/${rid}/cookbooks/${cbid}`, { method: "DELETE" });
-      if (r.deleted || last) nav(`/cookbooks/${cbid}`); else load();
+      setRemoving(null);
+      if (!moveTo && (r.deleted || last)) nav(`/cookbooks/${cbid}`); else load();
     } catch (e) { setError((e as Error).message); }
+  };
+  const createAndAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const { cbid } = await api<{ cbid: string }>("/cookbooks", { method: "POST", body: JSON.stringify({ name: newName }) });
+      setAdding(false); setNewName("");
+      await addTo(cbid);
+      api<{ cookbooks: CookbookSummary[] }>("/cookbooks").then((d) => setMine(d.cookbooks)).catch(() => {});
+    } catch (err) { setError((err as Error).message); }
   };
   const rate = async (pid: string, value: RatingValue | null) => {
     setBusy(true);
@@ -298,7 +311,10 @@ export default function Recipe() {
               {c.role !== "viewer" ? (
                 <label className="check small"><input type="checkbox" checked={c.cook_next} onChange={(e) => toggleNext(c.cbid, e.target.checked)} /> 📌 Cook next</label>
               ) : c.cook_next && <span className="tag next">📌 Cook next</span>}
-              {c.role !== "viewer" && <button className="link danger" onClick={() => removeFrom(c.cbid, c.name)}>Remove</button>}
+              {c.role !== "viewer" && removing !== c.cbid && <button className="link danger" onClick={() => setRemoving(c.cbid)}>Remove</button>}
+              {removing === c.cbid && <RemoveConfirm name={c.name} others={data.cookbooks.filter((x) => x.cbid !== c.cbid).map((x) => x.name)}
+                hidden={data.other_cookbooks} moveTargets={addable} onCancel={() => setRemoving(null)}
+                onRemove={(moveTo) => removeFrom(c.cbid, moveTo)} />}
               <div className="full">
                 <TagEditor cbid={c.cbid} rid={rid!} tags={c.tags} editable={c.role !== "viewer"} onChange={(tags) => patchCookbook(c.cbid, { tags })} />
               </div>
@@ -306,15 +322,55 @@ export default function Recipe() {
           ))}
         </ul>
         <p className="muted small">Tags belong to each cookbook. Adding this recipe to another cookbook tags it fresh for that one.</p>
-        {addable.length > 0 && (
-          <select value="" onChange={(e) => addTo(e.target.value)} aria-label="Add to another cookbook">
-            <option value="">Add to another cookbook…</option>
-            {addable.map((c) => <option key={c.cbid} value={c.cbid}>{c.name}</option>)}
-          </select>
-        )}
+        <div className="addcb">
+          {!adding ? (
+            <select value="" aria-label="Add to a cookbook"
+              onChange={(e) => (e.target.value === "__new" ? setAdding(true) : addTo(e.target.value))}>
+              <option value="">＋ Add to {data.cookbooks.length ? "another" : "a"} cookbook…</option>
+              {addable.map((c) => <option key={c.cbid} value={c.cbid}>{c.name}</option>)}
+              <option value="__new">New cookbook…</option>
+            </select>
+          ) : (
+            <form className="row" onSubmit={createAndAdd}>
+              <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="New cookbook name" maxLength={80} />
+              <button className="secondary" disabled={!newName.trim()}>Create &amp; add</button>
+              <button type="button" className="link" onClick={() => { setAdding(false); setNewName(""); }}>Cancel</button>
+            </form>
+          )}
+        </div>
         {(data.is_owner || data.role !== "viewer") && <ShareLinks rid={rid!} version={data.version.n} isMain={data.version.main} />}
         {data.is_owner && <p><button className="link danger" onClick={remove}>Delete this recipe everywhere</button></p>}
       </details>
     </article>
+  );
+}
+
+/** Says exactly what removing does: stays elsewhere, you lose access, or it's deleted for everyone. */
+function RemoveConfirm({ name, others, hidden, moveTargets, onCancel, onRemove }: {
+  name: string; others: string[]; hidden: number; moveTargets: CookbookSummary[];
+  onCancel: () => void; onRemove: (moveTo?: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const go = (moveTo?: string) => { setBusy(true); onRemove(moveTo); };
+  const last = others.length === 0;
+  return (
+    <div className={`full removeconfirm${last ? " warn" : ""}`} role="alert">
+      {!last && <p className="small">Remove from “{name}”? It stays in {others.map((o) => `“${o}”`).join(", ")}.</p>}
+      {last && hidden > 0 && <p className="small"><strong>You won’t be able to see this recipe anymore.</strong> “{name}” is the last of
+        your cookbooks it’s in. It stays in {hidden === 1 ? "a cookbook" : `${hidden} cookbooks`} you’re not part of.</p>}
+      {last && hidden === 0 && <p className="small"><strong>This deletes the recipe.</strong> “{name}” is the only cookbook it’s in, so
+        removing it deletes it for everyone — with its versions, ratings and feedback.</p>}
+      <div className="row">
+        <button className={last ? "danger-btn" : "secondary"} disabled={busy} onClick={() => go()}>
+          {last && hidden === 0 ? "Delete recipe" : "Remove"}</button>
+        {last && moveTargets.length > 0 && (
+          <select value="" disabled={busy} onChange={(e) => e.target.value && go(e.target.value)} aria-label="Move to another cookbook instead">
+            <option value="">Move it instead…</option>
+            {moveTargets.map((c) => <option key={c.cbid} value={c.cbid}>{c.name}</option>)}
+          </select>
+        )}
+        <button className="link" disabled={busy} onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
   );
 }
