@@ -239,6 +239,10 @@ def test_ops_notifier_formats_and_routes(slack, monkeypatch):
     ops_notifier.handler({"Records": [{"Sns": {"Subject": "ALARM", "Message": alarm}}]}, None)
     posted = slack.sent("chat.postMessage")[-1]
     assert posted["channel"] == "C0OPS" and "web-api-errors" in posted["text"]
+    ok = ops_notifier.format_message("recipeagent evals", "smoke: ok · pass 1.0\n\n| metric | production |")
+    bad = ops_notifier.format_message("recipeagent evals", "smoke: GATE FAILED · critical P01\n\n| metric |")
+    assert ok.startswith(":test_tube: *Evals* — smoke: ok") and "| metric |" in ok
+    assert bad.startswith(":rotating_light:")
 
 
 # ── phase 5: tags on the card, rate, cook next, search ──────────────────────

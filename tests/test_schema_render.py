@@ -96,3 +96,27 @@ def test_stated_metric_values_are_never_rounded():
     assert render.amount(ing) == "1 1/4 cups (106 g)"
     assert render.amount({**ing, "metric": {"qty": 106, "unit": "g", "prov": "derived"}}) == "1 1/4 cups (105 g)"
     assert render.amount({"qty": 447, "unit": "g", "amount": "stated"}, system="metric") == "447 g"
+
+
+def test_stated_servings_must_be_a_number_the_source_gave():
+    from recipeagent.domain import schema
+
+    def doc(value, text, evidence):
+        return schema.normalize({"title": "x", "servings": {"value": value, "text": text, "prov": "stated",
+                                                            "evidence": evidence}}, "Serves 2-3")["servings"]
+    assert doc(2.5, "2-3", "Serves 2-3") == {"value": 2, "prov": "stated", "evidence": "Serves 2-3", "text": "2-3"}
+    assert doc(12, "12 cookies", "makes 12 cookies")["value"] == 12
+    assert doc(30, "2 1/2 dozen", "Makes 2 1/2 dozen")["value"] == 2.5        # can't be checked → the source's number
+
+
+def test_a_temperature_the_source_never_gave_is_converted_by_code_not_stated():
+    from recipeagent.domain import schema, units
+
+    def temp(f, c, source):
+        d = schema.normalize({"title": "x", "steps": [{"id": "s1", "kind": "prep", "action": "Heat", "detail": "oven",
+                                                       "temp_f": f, "temp_c": c}]}, source)
+        return d["steps"][0]["temp"]
+    assert temp(374, 190, "Heat the oven to 190°C (170°C fan).") == {"f": units.c_to_f(190), "c": 190,
+                                                                   "prov": "derived"}
+    assert temp(350, 177, "Preheat to 350°F.") == {"f": 350, "c": units.f_to_c(350), "prov": "derived"}
+    assert temp(130, 54.5, "Set the bath to 130°F (54.5°C).") == {"f": 130, "c": 54.5, "prov": "stated"}

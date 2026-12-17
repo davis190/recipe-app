@@ -40,7 +40,7 @@ The app draws a tabular recipe: ingredients down the left, and each step as a ce
 - `title`: the recipe's name as the source gives it. If the source has no name (a photo of a recipe card, a table), use a short plain description of the dish ("Espresso brownies") and say in `questions` that you named it.
 - `transcript`: for photos, scanned pages and on-screen video text, the recipe text exactly as it appears (ingredient lines, steps, amounts), so code can check your extraction against it. Empty for text, web pages and PDFs with selectable text.
 - `summary`: one sentence from the source's own description, or empty.
-- `servings`: `value` as a number when the source gives one ("Serves 4", "makes 12 cookies" → 12, `text` "12 cookies"); otherwise `missing`.
+- `servings`: `value` as a number when the source gives one ("Serves 4", "makes 12 cookies" → 12, `text` "12 cookies"); for a range ("Serves 2-3") the lower number, with the range in `text` — never an average. Otherwise `missing`.
 - `creator`: the recipe author or account named in the source; empty fields when not named.
 - `notes`: tips, storage or substitution notes from the source, short.
 - `questions`: anything a cook would need to check, in plain language. Keep it short; don't list missing fields, code reports those.

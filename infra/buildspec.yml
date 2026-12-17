@@ -14,8 +14,14 @@ phases:
       - pip install --quiet -e '.[dev]' -r infra/requirements-layer.txt
   pre_build:
     commands:
-      - ruff check src tests
+      - ruff check src tests evals
       - pytest -q
+      # SPEC §12 gate: the smoke evals (real models, synthetic sources) whenever prompts, models, the schema or the
+      # cases changed since the last pass (fingerprint in s3://$ARTIFACT_BUCKET/evals/smoke-fingerprint). Any
+      # critical failure or error blocks the deploy. Results: S3 evals/results/ and the ops channel.
+      - >
+        python -m evals.run --suite smoke --gate --fingerprint-bucket "$ARTIFACT_BUCKET"
+        --results-bucket "$ARTIFACT_BUCKET" --post
   build:
     commands:
       # Web app: build the SPA, upload as a zip; the stack's SiteContent custom resource publishes it.

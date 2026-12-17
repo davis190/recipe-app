@@ -75,11 +75,12 @@ def structured(role: str, system: str, content: list[dict], schema: dict) -> Res
         t0 = time.time()
         try:
             extra = {"thinking": {"type": spec["thinking"]}} if spec.get("thinking") else {}
+            oc = {"format": {"type": "json_schema", "schema": schema}}
+            if spec.get("effort"):                     # some models (eval candidates) don't take effort
+                oc["effort"] = spec["effort"]
             with _client(spec["endpoint"]).messages.stream(
                 model=spec["model"], max_tokens=spec["max_tokens"], system=system,
-                messages=[{"role": "user", "content": content}],
-                output_config={"effort": spec["effort"], "format": {"type": "json_schema", "schema": schema}},
-                **extra,
+                messages=[{"role": "user", "content": content}], output_config=oc, **extra,
             ) as stream:
                 msg = stream.get_final_message()
         except (anthropic.PermissionDeniedError, anthropic.NotFoundError) as e:

@@ -132,6 +132,10 @@ def _numbers_in(text: str) -> list[float]:
     return out
 
 
+def _whole(x: float) -> float:
+    return int(x) if float(x).is_integer() else round(float(x), 1)      # 54.5 °C stays 54.5
+
+
 def _number_in(x: float, text: str) -> bool:
     return any(abs(x - n) < 0.011 * max(1.0, abs(x)) for n in _numbers_in(text))
 
@@ -171,7 +175,11 @@ def normalize(draft: dict, source_text: str, *, jsonld_times: dict | None = None
     sprov = sv.get("prov") or "missing"
     if sprov == "inferred" and not sv.get("evidence"):
         sprov = "missing"
-    servings = _field(sv.get("value") if sprov != "missing" else None, sprov, sv.get("evidence"))
+    value = sv.get("value") if sprov != "missing" else None
+    said = f"{sv.get('text') or ''} {sv.get('evidence') or ''}"
+    if value is not None and sprov == "stated" and _numbers_in(said) and not _number_in(value, said):
+        value = _numbers_in(said)[0]          # "Serves 2-3" → 2 (text keeps the range); never the model's average
+    servings = _field(value, sprov, sv.get("evidence"))
     if sv.get("text"):
         servings["text"] = sv["text"]
     if servings["value"] is None:
@@ -232,8 +240,13 @@ def normalize(draft: dict, source_text: str, *, jsonld_times: dict | None = None
         if st["kind"] == "prep":
             st["inputs"] = []
         f, c = s.get("temp_f"), s.get("temp_c")
+        if f and c and _number_in(f, source_text) != _number_in(c, source_text):
+            if _number_in(f, source_text):     # the other one is the model's own conversion: code converts
+                c = None
+            else:
+                f = None
         if f or c:
-            st["temp"] = {"f": int(f) if f else units.c_to_f(c), "c": int(c) if c else units.f_to_c(f),
+            st["temp"] = {"f": _whole(f) if f else units.c_to_f(c), "c": _whole(c) if c else units.f_to_c(f),
                           "prov": "stated" if f and c else "derived"}
         if s.get("time_min"):
             st["time"] = {"min": s["time_min"], "max": s.get("time_max")}

@@ -34,5 +34,7 @@ context only; don't make changes for a preference unless you were asked to respe
 `preference`: if the feedback reveals a lasting taste rather than a one-off ("we don't like broccoli", "too spicy
 for the kids", "cinnamon always tastes strong to me"), propose it as a short statement in third person ("finds
 cinnamon strong", "dislikes broccoli") with `items` = the ingredient words it's about (["cinnamon"]). The cook
-will be asked before anything is saved. For one-off feedback ("too salty this time", "needed 5 more minutes"),
-leave `statement` "" and `items` [].
+will be asked before anything is saved. Only for something to avoid or cut back — a dislike, an allergy or
+intolerance, "too spicy / too strong": code flags every recipe that contains those items as a conflict. Wanting
+more of something ("more lemon next time", "extra garlic") is about this recipe, not a preference. For one-off
+feedback ("too salty this time", "needed 5 more minutes"), leave `statement` "" and `items` [].

@@ -36,11 +36,16 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
 - `web/` — React + Vite + TS SPA; Cognito hosted login with PKCE (`src/lib/auth.ts`), API at same-origin `/api`
 - `infra/` — `template.yaml` (SAM app), `pipeline.yaml` (bootstrap once), `buildspec.yml`, `build_layer.sh`
   (Python deps), `build_ffmpeg_layer.sh` (pinned static ffmpeg)
+- `evals/` — model evals + the deploy gate (README there): `cases.py` (synthetic sources + gold), `fixtures.py`
+  (render pages / photos / cards / video frames), `grade.py` (code checks), `run.py` (suites, matrix, gate)
 - `tests/` — pytest, no AWS
 
 ## Workflow
 - Setup: `uv venv -p 3.13 --python-preference only-managed .venv && uv pip install -p .venv -e '.[dev]'`
-- Check: `.venv/bin/ruff check src tests && .venv/bin/pytest -q && (cd web && npm run build)`
+- Check: `.venv/bin/ruff check src tests evals && .venv/bin/pytest -q && (cd web && npm run build)`
+- Evals (real models; `.env.local` credentials): `.venv/bin/python -m evals.run --suite smoke|full|matrix`.
+  Run `full` before changing a prompt, `config/models.json`, the extraction schema or how model input is built;
+  CI runs `smoke` as a gate when those change.
 - Deploy: push to `main` on `davis190/recipe-app` → CodePipeline `recipeagent` → stack `recipeagent-prod`.
   Never `sam deploy` by hand. Git remote uses the `github.com-davis190` SSH alias.
 - AWS CLI: `AWS_PROFILE` / `AWS_REGION` from `.env.local`.
@@ -59,6 +64,8 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
   schema fails with thinking on (grammar too large). See DECISIONS "Phase 2".
 - Live model check: `set -a; source .env.local; set +a` then call `llm.structured(...)` — see DECISIONS for which
   models this account can use.
+- Change a role's model only with eval results (`--suite matrix`, `--repeats 3`) noted in DECISIONS. Eval cases are
+  synthetic (the repo is public); real sources go in S3 `evals/private/`. Fix a wrong check, don't drop a case.
 - Keep idle cost near zero: no always-on compute, no VPC/NAT.
 
 ## Bootstrap (one time, done 2026-12-15 unless noted)
@@ -78,3 +85,5 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
    `IntegrationsFunctionArn`) and `/recipeagent/health/caller_role_arn` (its output `SearchCallerRoleArn`); `none`
    turns a side off. The health account stores ours (`IntegrationsFunctionArn`, `HealthCallerRoleOutput`) under
    `/healthagent/recipes/`. People opt in there: `/health integrations enable recipes`.
+7. Eval gate (done 2026-12-17): the pipeline stack's build role may invoke Anthropic models on Bedrock and publish to
+   `recipeagent-prod-ops` — re-run step 2's `aws cloudformation deploy` after changing `infra/pipeline.yaml`.

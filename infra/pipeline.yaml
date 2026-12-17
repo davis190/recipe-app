@@ -34,6 +34,7 @@ Resources:
           - { Id: expire-pipeline-artifacts, Status: Enabled, Prefix: recipeagent/, ExpirationInDays: 30 }
           - { Id: expire-sam-packages, Status: Enabled, Prefix: sam/, ExpirationInDays: 30 }
           - { Id: expire-site-zips, Status: Enabled, Prefix: site/, ExpirationInDays: 90 }
+          - { Id: expire-eval-results, Status: Enabled, Prefix: evals/results/, ExpirationInDays: 180 }
 
   BuildLogs:
     Type: AWS::Logs::LogGroup
@@ -58,6 +59,17 @@ Resources:
               - Effect: Allow
                 Action: [s3:GetObject, s3:PutObject, s3:GetBucketLocation, s3:ListBucket]
                 Resource: [!GetAtt ArtifactBucket.Arn, !Sub "${ArtifactBucket.Arn}/*"]
+              - Effect: Allow     # eval gate (evals/run.py): the same Claude models the app uses
+                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                Resource:
+                  - arn:aws:bedrock:*::foundation-model/anthropic.*
+                  - !Sub arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*.anthropic.*
+              - Effect: Allow     # eval candidates served on the Mantle endpoint
+                Action: bedrock-mantle:CreateInference
+                Resource: "*"
+              - Effect: Allow     # eval results → the ops channel (ops topic → ops_notifier → Slack)
+                Action: sns:Publish
+                Resource: !Sub arn:aws:sns:${AWS::Region}:${AWS::AccountId}:${AppStackName}-ops
               - Effect: Allow     # build checks whether Google is configured and reads the optional alert email
                 Action: ssm:GetParameter
                 Resource:
