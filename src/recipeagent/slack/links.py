@@ -14,13 +14,17 @@ Items (data table):
 
 from __future__ import annotations
 
+import logging
+
 from recipeagent import db
 from recipeagent.domain import cookbooks, ids, people
 from recipeagent.domain.errors import Forbidden, Invalid, NotFound
 from recipeagent.slack import api
 
+log = logging.getLogger()
 
-def person_for(team: str, user: str) -> dict | None:
+
+def _person_for(team: str, user: str) -> dict | None:
     t = db.data()
     if (row := t.get(f"SLACKUSER#{team}#{user}", "PERSON")) and (p := people.get(row["pid"])):
         if not t.get(f"PERSON#{p['pid']}", f"SLACKUSER#{team}"):
@@ -95,3 +99,16 @@ def unlink(team: str, channel: str, person: dict) -> str | None:
         raise Forbidden("Only the cookbook's editors can unlink this channel.")
     db.data().delete(f"SLACKCH#{team}#{channel}", "LINK")
     return cookbooks.get(cbid)["name"]
+
+
+def person_for(team: str, user: str) -> dict | None:
+    """The person for a Slack user (see _person_for), marked active today for the daily report."""
+    p = _person_for(team, user)
+    if p:
+        try:
+            from recipeagent import usage
+
+            usage.seen(p["pid"], "slack")
+        except Exception:                   # the activity mark never fails a Slack action
+            log.warning("seen_failed")
+    return p

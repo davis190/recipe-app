@@ -419,6 +419,9 @@ def add(actor: dict, items) -> dict:
             db.data().delete(f"PERSON#{actor['pid']}", "KROGER")
             raise Forbidden("Your store sign-in expired — connect again.") from None
         raise Invalid("The store didn't take those items — try again in a minute.") from None
+    from recipeagent import usage
+
+    usage.record(actor["pid"], carts=1)
     for it in clean:                                               # remember the household's choices
         if isinstance(it.get("key"), str) and it["key"]:
             db.data().put({"pk": f"HH#{actor['household']}", "sk": _memo_key(it["key"]), "upc": str(it["upc"]),

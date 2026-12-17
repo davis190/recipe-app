@@ -23,13 +23,13 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
   - `imports.py` (import jobs: Source → extract → normalize → save + keep media), `ingest/` (`fetch.py`
     SSRF-safe fetch, `html.py` JSON-LD + readable text, `media.py` uploads + type checks, `pdf.py`, `video.py`
     ffmpeg stills, `transcribe.py`, `social.py` yt-dlp), `blobs.py` (S3 + in-memory twin), `llm.py` (Claude on Bedrock, structured output, fallbacks; `FAKE` in tests),
-    `usage.py` (daily limits), `kroger.py` (Kroger API — Metro Market and Kroger's other stores: stores, products, cart add; `FAKE` in tests), `health.py` (healthagent client: assume role → cross-account invoke; `FAKE` in tests),
+    `usage.py` (daily limits + per-person daily counters: spend estimate, imports, carts, active), `reports.py` (the daily ops report: spend by person, AWS bill via Cost Explorer, who's using it — names, never emails), `kroger.py` (Kroger API — Metro Market and Kroger's other stores: stores, products, cart add; `FAKE` in tests), `health.py` (healthagent client: assume role → cross-account invoke; `FAKE` in tests),
     `contract.py` + `config/health_contract.json` (the shared healthagent contract — identical file in both repos), `config/models.json` (the only place model ids live), `prompts/` (extract, tag, variation, shop)
   - `slack/` — `api.py` (Web API client; `FAKE` in tests), `verify.py`, `links.py` (Slack user ↔ person by email,
     channel ↔ cookbook), `blocks.py` (cards), `render.py` (table PNG), `notify.py` (import results → thread)
   - `handlers/` — Lambda entry points: `web_api` (routes listed in its docstring), `import_worker` (import jobs,
     autotagging and suggested variations — the only Lambda with Bedrock; ffmpeg layer, 15 min), `slack_ingress` (verify + ack + enqueue), `slack_worker` (messages, buttons,
-    `/recipe`), `ops_notifier` (SNS → Slack ops channel), `integrations` (healthagent's calls: recipes.search; no HTTP route), `cognito_google` (custom
+    `/recipe`), `ops_notifier` (SNS → Slack ops channel), `daily_report` (13:00 UTC schedule → ops channel; invoke with `{"today": "yyyy-mm-dd"}` to rerun), `integrations` (healthagent's calls: recipes.search; no HTTP route), `cognito_google` (custom
     resource: Google IdP from SSM), `site_deployer` (custom resource: publish the SPA zip)
   - `db.py` — DynamoDB + identical in-memory twin (`put_new`, `put_if_revision`, `update_if` are the only
     concurrency primitives); `settings.py` — env vars

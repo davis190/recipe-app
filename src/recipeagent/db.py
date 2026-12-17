@@ -44,6 +44,7 @@ class Table:
     def query(self, pk: str, prefix: str = "", *, start: str | None = None, end: str | None = None,
               reverse: bool = False, limit: int | None = None) -> list[dict]: ...
     def delete(self, pk: str, sk: str) -> None: ...
+    def scan(self) -> list[dict]: ...                             # every row — the daily report only
     def update_if(self, pk: str, sk: str, updates: dict, condition: dict) -> dict: ...  # raises Conflict
 
 
@@ -82,6 +83,10 @@ class MemoryTable(Table):
     def delete(self, pk, sk):
         with self.lock:
             self.rows.pop((pk, sk), None)
+
+    def scan(self):
+        with self.lock:
+            return json.loads(json.dumps(list(self.rows.values())))
 
     def update_if(self, pk, sk, updates, condition):
         with self.lock:
@@ -154,6 +159,15 @@ class DynamoTable(Table):
 
     def delete(self, pk, sk):
         self.t.delete_item(Key={"pk": pk, "sk": sk})
+
+    def scan(self):
+        out, kw = [], {}
+        while True:
+            resp = self.t.scan(**kw)
+            out += [_from_ddb(i) for i in resp.get("Items", [])]
+            if "LastEvaluatedKey" not in resp:
+                return out
+            kw["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
 
     def update_if(self, pk, sk, updates, condition):
         names, values, sets, conds = {}, {}, [], []

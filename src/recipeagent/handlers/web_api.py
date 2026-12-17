@@ -606,6 +606,15 @@ def route(method: str, path: str, table: list | None = None):
     return None, ()
 
 
+def _seen(p: dict) -> None:
+    from recipeagent import usage
+
+    try:
+        usage.seen(p["pid"], "web")
+    except Exception:                       # the activity mark never fails a request
+        log.warning(json.dumps({"event": "seen_failed"}))
+
+
 def handler(event, _context):
     t0 = time.time()
     method = ((event.get("requestContext") or {}).get("http") or {}).get("method", "GET")
@@ -619,6 +628,7 @@ def handler(event, _context):
             out["headers"]["x-robots-tag"] = "noindex, nofollow"
         else:
             p = caller(event)
+            _seen(p)
             out = _resp(200, fn(p, event, params)) if fn else _resp(404, {"error": "Not found."})
     except DomainError as e:
         out = _resp(e.status, {"error": str(e)})

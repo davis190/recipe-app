@@ -563,6 +563,33 @@ Resources:
           Type: SNS
           Properties: { Topic: !Ref OpsTopic }
 
+  DailyReportFunction:     # spend + who's using it → the ops channel (reports.py)
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub recipeagent-${Stage}-daily-report
+      Handler: recipeagent.handlers.daily_report.handler
+      MemorySize: 512
+      Timeout: 120
+      LoggingConfig: { LogGroup: !Ref DailyReportLogs }
+      Environment:
+        Variables:
+          MONTHLY_BUDGET_USD: !Ref MonthlyBudgetUsd
+      Policies:
+        - DynamoDBReadPolicy: { TableName: !Ref DataTable }
+        - DynamoDBReadPolicy: { TableName: !Ref EventsTable }
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/slack/*
+            - Sid: Bill         # one Cost Explorer call a day ($0.01)
+              Effect: Allow
+              Action: ce:GetCostAndUsage
+              Resource: "*"
+      Events:
+        Daily:
+          Type: Schedule
+          Properties: { Schedule: "cron(0 13 * * ? *)", Description: Daily spend and usage report }
+
   SlackDLQAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
@@ -765,6 +792,9 @@ Resources:
   SlackWorkerLogs:
     Type: AWS::Logs::LogGroup
     Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/slack-worker", RetentionInDays: 30 }
+  DailyReportLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/daily-report", RetentionInDays: 30 }
   OpsNotifierLogs:
     Type: AWS::Logs::LogGroup
     Properties: { LogGroupName: !Sub "/recipeagent/${Stage}/ops-notifier", RetentionInDays: 30 }

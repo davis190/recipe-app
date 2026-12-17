@@ -206,3 +206,14 @@ SQS FIFO per thread, Cognito + Google with a PKCE SPA on S3/CloudFront, evals ha
 | Where it runs | The import worker (the only Lambda with Bedrock), invoked synchronously by the web API with a 20 s read timeout; in process locally and in tests | Keeps Bedrock out of the web API |
 | Model | Haiku 4.5 (fallback Sonnet 4.6). Evals S01–S03 (14 lines: patties vs ground beef, candy vs baking chocolate, onion powder, Ro*Tel, hummus/pasta/snacks vs chickpeas, cheese wedge vs limes, saffron with no fit, and catalog text telling the model what to pick — critical) × 3: both 100% right, 0 forbidden; Haiku $0.002/list at 3.0 s p50, Sonnet $0.005 at 2.0 s | Same quality at 40% of the cost; the speed gap is a second on 9 runs |
 | Gate | `shopping.py` and `prompts/shop.md` are in the smoke fingerprint; S03 (the adversarial one) is in `SMOKE` | Prompt or model changes re-run it before deploy |
+
+## Daily report — spend and usage (2026-12-17)
+
+| Decision | Choice | Why |
+|---|---|---|
+| Where | One Slack post a day in the ops channel, 13:00 UTC (`handlers/daily_report`, EventBridge schedule) | The owner asked for daily cost reporting in Slack, by person, and to see whether people use the app |
+| Spend | Two numbers side by side: AWS's bill from Cost Explorer (yesterday and month to date, AI models broken out, against the budget) and the app's own per-person estimate of model spend (`usage.py` — the numbers the daily caps already use) | Cost Explorer is the truth but can't say who; the estimate can. Cost Explorer lags up to a day and costs $0.01 a call — one call a day |
+| Activity | Per person: spend yesterday / 7 days / month, days active of the last 7, imports, suggestions, carts sent (7 days), recipes (+ new this week), cookbooks owned and shared, last seen. Totals: people, new sign-ups, active yesterday and this week, recipes, cookbooks. People who did nothing this month are a count, not rows | Enough to see who uses it and what drives spend, in one screen |
+| New tracking | `usage.seen(pid, "web" | "slack")`: one write per person, channel and day (web API requests and Slack actions); `carts` counter on grocery sends. Same 40-day TTL rows as the caps | "Last seen" didn't exist; no new tables |
+| Privacy | Names only, never emails; only the ops channel. Family members without a login aren't counted as users | Logs stay id-only; the report is the owner's view |
+| Snapshot | A scan of the data table once a day (on-demand, small) | No counters to keep in sync; the table is the truth |
