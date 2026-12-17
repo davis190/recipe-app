@@ -14,18 +14,21 @@ const G = (
 
 /** A tiny example of the table format, so people see what they get before signing in. */
 function Sample() {
-  const row = (amt: string, item: string) => <div className="rcell ing"><span className="amt">{amt}</span> {item}</div>;
+  const ing = (r: number, amt: string, item: string) => <div className="rcell ing" style={{ gridRow: r, gridColumn: 1 }}><span className="amt">{amt}</span> {item}</div>;
+  const step = (rows: string, col: number, label: string, note?: string) => (
+    <div className="rcell step" style={{ gridRow: rows, gridColumn: col }}><span>{label}</span>{note && <span className="small">{note}</span>}</div>
+  );
   return (
     <figure className="sample" aria-label="Example: a recipe as a table">
       <div className="rtable" style={{ gridTemplateColumns: "minmax(9rem, 2fr) 1fr 1fr" }}>
-        <div className="rcell prep" style={{ gridColumn: "1 / span 3" }}>Preheat · 350°F (175°C)</div>
-        {row("1 cup", "butter")}
-        <div className="rcell step" style={{ gridRow: "2 / span 2" }}>Cream</div>
-        <div className="rcell step" style={{ gridRow: "2 / span 4" }}><span>Bake</span><span className="small">12 min</span></div>
-        {row("1 cup", "brown sugar")}
-        {row("1½ cups", "flour")}
-        <div className="rcell step" style={{ gridRow: "4 / span 2" }}>Fold in</div>
-        {row("2 cups", "oats")}
+        <div className="rcell prep" style={{ gridRow: 1, gridColumn: "1 / span 3" }}>Preheat · 350°F (175°C)</div>
+        {ing(2, "1 cup", "butter")}
+        {ing(3, "1 cup", "brown sugar")}
+        {ing(4, "1½ cups", "flour")}
+        {ing(5, "2 cups", "oats")}
+        {step("2 / span 2", 2, "Cream")}
+        {step("4 / span 2", 2, "Fold in")}
+        {step("2 / span 4", 3, "Bake", "12 min")}
       </div>
       <figcaption className="muted small">Every recipe, as a table: what goes in, and when.</figcaption>
     </figure>
