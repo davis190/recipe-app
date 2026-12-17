@@ -243,6 +243,10 @@ h2.inline { display: inline; margin: 0; }
 .rcell.step .small { font-weight: 400; color: var(--muted); }
 .rcell.ing .amt { font-variant-numeric: tabular-nums; font-weight: 600; }
 .rcell.unverified, .ings .unverified { box-shadow: inset 3px 0 0 #d9a54a; }
+/* ingredients added together: alternate tint, thicker line where the next group starts */
+.rcell.gb { background: var(--warm-soft); }
+.rcell.gstart { box-shadow: inset 0 4px 0 var(--accent); padding-top: 12px; }
+.rcell.gstart.unverified { box-shadow: inset 0 4px 0 var(--accent), inset 3px 0 0 #d9a54a; }
 
 .listview { display: grid; gap: 16px; }
 @media (min-width: 760px) { .listview { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; } }
