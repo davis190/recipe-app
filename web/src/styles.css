@@ -19,7 +19,7 @@ h2 { font-size: 18px; margin: 0 0 10px; }
 h3 { font-size: 12px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 a { color: var(--accent); }
 p { line-height: 1.5; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 input, select, textarea { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
 button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -321,7 +321,6 @@ h2.inline { display: inline; margin: 0; }
 .nutrition .ok { color: var(--accent); }
 .shared > .brand { margin-top: 10px; }
 .shared { max-width: 1040px; margin: 0 auto; padding: 0 20px 48px; }
-textarea { font: inherit; }
 /* phones: two-up recipe cards; "cook next" scrolls sideways */
 @media (max-width: 560px) {
   .recipes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
