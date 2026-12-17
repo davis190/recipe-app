@@ -156,13 +156,16 @@ def test_pick_prefers_remembered_then_available_named_product():
     assert shopping.pick("kidney beans", two) == 1                       # names the item over first result
     cheese = [kroger._product(_prod("3", "Parmigiano Reggiano Cheese Wedge", "1 lb"))]
     assert shopping.pick("lime wedges", cheese) == -1                    # nothing fits: the person chooses
+    tom = [kroger._product(_prod("5", "Fresh Roma Tomato", "1 lb"))]
+    assert shopping.pick("medium tomatoes", tom) == 0                    # tomatoes ↔ tomato
     yog = [kroger._product(_prod("4", "Whole Milk Probiotic Yogurt", "32 oz"))]
     assert shopping.pick("plain yogurt", yog) == 0
 
 
 @pytest.mark.parametrize("item,term", [("lime wedges", "lime"), ("garbanzo beans or chickpeas", "garbanzo beans"),
                                        ("garlic cloves", "garlic"), ("tomatoes (about 2)", "tomatoes"),
-                                       ("fresh cilantro", "fresh cilantro")])
+                                       ("fresh cilantro", "fresh cilantro"), ("medium onion", "yellow onion"), ("red onion", "red onion"),
+                                       ("large ripe tomatoes", "tomatoes")])
 def test_search_term(item, term):
     assert shopping._term(item) == term
 

@@ -192,7 +192,7 @@ def packs(qty: float | None, unit: str | None, item: str, size: str) -> int:
             return 1
         return max(1, min(12, math.ceil(round(need / pack[1], 3)))) if need else 1
     word = _singular(u.key) if u else ""
-    if word in PARTS or (u is None and set(dedupe.words(item)) & PARTS):   # "4 garlic cloves" → one head
+    if word in PARTS or (u is None and set(_wordset(item)) & PARTS):   # "4 garlic cloves" → one head
         return 1
     if u is None or word in WHOLE:
         if pack and pack[0] == "count":
@@ -214,27 +214,53 @@ def _singular(word: str) -> str:
 def _bulk(item: str) -> bool:
     """Loose produce sold by the bag/pound (carrots, potatoes): one bag covers a recipe's few."""
     text = item.lower()
-    return any(w in text for w in ("carrot", "potato", "apple", "onion", "pepper", "lime", "lemon", "banana", "tomato"))
+    return any(w in text for w in ("carrot", "potato", "apple", "onion", "pepper", "lime", "lemon", "banana", "tomato",
+                                   "zucchini", "squash", "cucumber"))
 
 
 FORM = {"wedge", "clove", "sprig", "leaf", "leave", "zest", "slice", "half", "halve", "cube", "chunk", "piece",
         "stalk", "rib", "strip"}
 
 
+SIZE_WORDS = {"small", "medium", "large", "extra-large", "jumbo", "big", "ripe", "whole"}
+
+
+def _stem(w: str) -> str:
+    """Singular for matching item words to product words: tomatoes/tomato, potatoes/potato, berries/berry."""
+    w = w.lower()
+    if len(w) > 4 and w.endswith("ies"):
+        return w[:-3] + "y"
+    if len(w) > 3 and (w.endswith(("oes", "ches", "shes")) or (w.endswith("es") and w[-3] in "sxz")):
+        return w[:-2]
+    if len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+        return w[:-1]
+    return w
+
+
+def _wordset(text: str) -> list[str]:
+    return [_stem(w) for w in re.findall(r"[a-z]+", text.lower()) if w not in dedupe.STOP and len(w) > 1]
+
+
 def _core(item: str) -> str:
-    """What to shop for: the first of "x or y", without parentheses or the cut ("lime wedges" → "lime")."""
+    """What to shop for: the first of "x or y", without parentheses, sizes or the cut ("medium onion" → "onion",
+    "lime wedges" → "lime")."""
     t = re.split(r"\bor\b|/", re.sub(r"\(.*?\)", " ", item), maxsplit=1)[0]
-    kept = [w for w in re.findall(r"[A-Za-z][A-Za-z'-]*", t) if (dedupe.words(w) or [""])[0] not in FORM]
+    kept = [w for w in re.findall(r"[A-Za-z][A-Za-z'-]*", t)
+            if w.lower() not in SIZE_WORDS and _stem(w) not in FORM]
     return " ".join(kept[:6])
+
+
+PLAIN = {"onion": "yellow onion", "onions": "yellow onions"}     # what a recipe means by a bare "onion"
 
 
 def _term(item: str) -> str:
     t = _core(item)
+    t = PLAIN.get(t.lower(), t)
     return t if len(t) >= 3 else item[:40]
 
 
 def _words(p: dict) -> set[str]:
-    return set(dedupe.words(f"{p['brand']} {p['description']}"))
+    return set(_wordset(f"{p['brand']} {p['description']}"))
 
 
 def pick(item: str, candidates: list[dict], remembered: str | None = None) -> int:
@@ -245,7 +271,7 @@ def pick(item: str, candidates: list[dict], remembered: str | None = None) -> in
         for i in ok:
             if candidates[i]["upc"] == remembered:
                 return i
-    want = dedupe.words(_core(item))
+    want = _wordset(_term(item))
     if not want:
         return -1
     return next((i for i in ok if set(want) <= _words(candidates[i])),
@@ -272,7 +298,10 @@ def match(actor: dict, rid: str, doc: dict, *, scale: float, system: str) -> dic
     def one(i: dict) -> dict:
         remembered = (memo.get(_memo_key(i["key"])) or {}).get("upc")
         try:
-            cands = kroger.search(_term(i["item"]), store["id"], limit=8)
+            term = _term(i["item"])
+            cands = kroger.search(term, store["id"], limit=8)
+            if not cands and len(term.split()) > 1:                 # "smoked paprika" → "paprika"
+                cands = kroger.search(term.split()[-1], store["id"], limit=8)
             if remembered and not any(c["upc"] == remembered for c in cands):
                 if (p := kroger.product(remembered, store["id"])):
                     cands.insert(0, p)
