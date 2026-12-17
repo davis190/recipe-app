@@ -100,7 +100,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--card); border-radius: 999px;
   padding: 7px 14px; cursor: pointer; white-space: nowrap; }
 .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.card > button:not(.link):not(.primary):not(.secondary):not(.chip), .grocery .row button:not(.link), .cooknav button:not(.primary) {
+.card > button:not(.link):not(.primary):not(.secondary):not(.chip), .grocery .row button:not(.link):not(.primary):not(.secondary), .cooknav button:not(.primary) {
   display: inline-flex; align-items: center; gap: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 12px;
   padding: 9px 16px; color: var(--ink); cursor: pointer; }
 details.card > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
@@ -346,3 +346,30 @@ h2.inline { display: inline; margin: 0; }
   .importrow > button { flex: 1; padding: 10px 8px; font-size: 15px; }
   .title-row .right { flex-basis: 100%; text-align: left; }
 }
+
+/* online grocery cart */
+.shopbtn { margin: .6rem 0 .2rem; }
+.shop { border: 1px solid var(--accent); border-radius: 14px; padding: 14px; margin: .8rem 0; background: var(--bg); }
+.shop h3 { margin: 0 0 .4rem; font-size: 1.05rem; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.shophead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.shoplist { list-style: none; padding: 0; margin: .4rem 0; }
+.shoplist > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.shoplist > li.off .prod { opacity: .5; }
+.shoplist .check { flex-wrap: wrap; }
+.shoplist .need { font-size: .95em; }
+.prod { display: flex; gap: 10px; align-items: center; margin: 6px 0 2px 28px; }
+.prod img, .alt img, .noimg { width: 44px; height: 44px; object-fit: contain; border-radius: 8px; background: #fff; flex: none; }
+.noimg { display: inline-block; background: var(--line); }
+.qty { display: flex; align-items: center; gap: 4px; flex: none; }
+.qty button { font-size: 1.2rem; padding: 2px 10px; }
+.qty span { min-width: 1.4em; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.shoplist > li > .link { margin-left: 28px; }
+.alts { list-style: none; padding: 0; margin: 6px 0 0 28px; display: grid; gap: 4px; }
+.alt { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; background: var(--card); border: 1px solid var(--line);
+  border-radius: 10px; padding: 6px 8px; cursor: pointer; color: inherit; }
+.alt.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.alt:disabled { opacity: .5; cursor: not-allowed; }
+.shopfoot { position: sticky; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 0 2px; background: var(--bg); }
+.storepick .list { margin-top: .5rem; }
+@media (max-width: 720px) { .shopfoot { bottom: 64px; } }

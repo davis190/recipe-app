@@ -42,8 +42,11 @@ def build(doc: dict, *, scale: float = 1.0, system: str = "both") -> list[dict]:
     groups: dict[str, list] = {}
     for i in merged.values():
         aisle = i.get("aisle") if i.get("aisle") in AISLE_LABEL else "other"
+        qty = i.get("qty_max") or i.get("qty")       # buy for the top of a range
         groups.setdefault(aisle, []).append({"key": i["key"], "amount": render.amount(i, scale, system),
-                                             "item": i["item"], "note": i.get("note")})
+                                             "item": i["item"], "note": i.get("note"),
+                                             "qty": round(qty * scale, 3) if qty is not None else None,
+                                             "unit": i.get("unit") or None})
     return [{"aisle": a, "label": AISLE_LABEL[a], "items": groups[a]} for a in schema.AISLES if a in groups]
 
 

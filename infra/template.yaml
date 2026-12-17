@@ -353,6 +353,10 @@ Resources:
               Effect: Allow
               Action: ssm:GetParameter
               Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/slack/*
+            - Sid: Kroger           # online grocery cart: the app's client id + secret (domain/shopping.py)
+              Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/kroger-oauth
             - Sid: Health           # link status, Log as meal (SPEC §9)
               Effect: Allow
               Action: sts:AssumeRole

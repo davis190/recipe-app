@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { api } from "../lib/api";
 import { logout } from "../lib/auth";
-import type { HouseholdPerson, Me, Preference } from "../lib/types";
+import { StorePicker, chainName, connect, useShop } from "../components/Shop";
+import type { HouseholdPerson, Me, Preference, ShopStatus } from "../lib/types";
 import { useAction, useLoad } from "../lib/useLoad";
 
 const json = (method: string, body?: unknown) => ({ method, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -137,10 +138,41 @@ export default function Household() {
         {act.error && <p className="error">{act.error}</p>}
       </section>
       <Preferences people={data.household} />
+      <StoreCard />
       <section className="card account">
         <div className="grow"><strong>{data.person.name}</strong><div className="muted small">Signed in as {data.person.email}</div></div>
         <button className="secondary" onClick={() => logout()}>Sign out</button>
       </section>
     </div>
+  );
+}
+
+/** Online grocery cart: which store, connected or not. Each person connects their own store account. */
+function StoreCard() {
+  const { status, setStatus } = useShop();
+  const [picking, setPicking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!status?.available) return null;
+  const name = chainName(status.store);
+  return (
+    <section className="card">
+      <h2>Grocery pickup</h2>
+      {!status.linked ? (
+        <>
+          <p className="small">Connect your {name} account to send a recipe’s grocery list to your cart. You check out on {name}’s site.</p>
+          <button className="primary" onClick={() => connect("/household").catch((e) => setError(e.message))}>Connect {name}</button>
+        </>
+      ) : (
+        <>
+          <p className="small">Connected. {status.store ? <>Your store: <strong>{status.store.name}</strong> <span className="muted">({status.store.address})</span></> : "Pick your store:"}</p>
+          {(picking || !status.store) && <StorePicker onPicked={(s) => { setStatus(s); setPicking(false); }} />}
+          <div className="row">
+            {status.store && !picking && <button className="secondary" onClick={() => setPicking(true)}>Change store</button>}
+            <button className="link" onClick={() => api<ShopStatus>("/shop", { method: "DELETE" }).then(setStatus).catch((e) => setError(e.message))}>Disconnect</button>
+          </div>
+        </>
+      )}
+      {error && <p className="error small">{error}</p>}
+    </section>
   );
 }

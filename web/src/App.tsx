@@ -6,6 +6,7 @@ import { isLoggedIn } from "./lib/auth";
 import type { Me } from "./lib/types";
 import AddRecipe from "./pages/AddRecipe";
 import Callback from "./pages/Callback";
+import ConnectStore from "./pages/ConnectStore";
 import Cookbook from "./pages/Cookbook";
 import Home from "./pages/Home";
 import Household from "./pages/Household";
@@ -64,6 +65,7 @@ export default function App() {
       <Route path="/add" element={authed(<AddRecipe />)} />
       <Route path="/cookbooks/:cbid" element={authed(<Cookbook />)} />
       <Route path="/household" element={authed(<Household />)} />
+      <Route path="/connect/kroger" element={authed(<ConnectStore />)} />
       <Route path="/search" element={authed(<Search />)} />
       <Route path="/inbox" element={authed(<Inbox />)} />
       <Route path="/feedback" element={<Navigate to="/inbox" replace />} />

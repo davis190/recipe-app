@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../lib/api";
 import type { Grocery } from "../lib/types";
+import { ShopFlow, chainName, useShop } from "./Shop";
 
 /** The grocery list for the version, scale and units being viewed. Check-offs are saved for you only. */
-export default function GroceryPanel({ rid, qs, open }: { rid: string; qs: string; open: boolean }) {
+export default function GroceryPanel({ rid, qs, open, shop: startShop = false }: { rid: string; qs: string; open: boolean; shop?: boolean }) {
+  const shop = useShop();
+  const [shopping, setShopping] = useState(startShop);
   const [g, setG] = useState<Grocery | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -42,6 +45,15 @@ export default function GroceryPanel({ rid, qs, open }: { rid: string; qs: strin
           </ul>
         </section>
       ))}
+      {shop.status?.available && !shopping && (
+        <button className="primary shopbtn" onClick={() => setShopping(true)}>
+          🛒 {shop.status.linked && shop.status.store ? `Add to ${chainName(shop.status.store)} cart` : "Order for pickup…"}
+        </button>
+      )}
+      {shop.status?.available && shopping && (
+        <ShopFlow rid={rid} qs={qs} status={shop.status} setStatus={shop.setStatus}
+          onClose={() => { setShopping(false); load(); }} />
+      )}
       <div className="row">
         <button onClick={copy}>{copied ? "Copied" : "Copy list"}</button>
         {"share" in navigator && <button onClick={share}>Send list…</button>}

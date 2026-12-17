@@ -72,6 +72,9 @@ export default function Recipe() {
   useEffect(() => {
     if (focus && data) document.getElementById(`proposal-${focus}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [focus, data?.rid]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {                                 // back from the store's sign-in: show the cart step
+    if (params.get("shop") === "1" && data) setTimeout(() => document.getElementById("grocery")?.scrollIntoView({ block: "start" }), 50);
+  }, [data?.rid]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api<{ cookbooks: CookbookSummary[] }>("/cookbooks").then((d) => setMine(d.cookbooks)).catch(() => {}); }, []);
 
   if (error && !data) return <div className="page"><p className="error">{error}</p></div>;
@@ -253,7 +256,7 @@ export default function Recipe() {
 
       {shown === "table" ? <RecipeTable view={v} /> : <ListView v={v} />}
 
-      <GroceryPanel rid={rid!} qs={qs} open={params.get("grocery") === "1"} />
+      <GroceryPanel rid={rid!} qs={qs} open={params.get("grocery") === "1"} shop={params.get("shop") === "1"} />
 
       {data.nutrition && <NutritionPanel rid={rid!} version={data.version.n} n={data.nutrition} onChange={load} />}
 

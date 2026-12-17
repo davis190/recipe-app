@@ -41,6 +41,11 @@ Routes (all under /api):
   POST   /recipes/{rid}/log-meal {servings, version?, request_id?}   POST /recipes/{rid}/save-meal {version?, request_id?}
                                                pending proposals the person confirms in healthagent
   POST   /me/health                            check the healthagent link again
+  GET    /shop                                 online grocery cart: available, linked, store (shopping.py)
+  POST   /shop/connect → {url}                 POST /shop/finish {code, state}   DELETE /shop  (unlink)
+  GET    /shop/stores?zip=                     PUT /shop/store {id}
+  POST   /recipes/{rid}/shop?v=&scale=&units=  products for the grocery list's unchecked items, with picks
+  POST   /shop/cart {items: [{key, upc, quantity, description?, size?}]}   add to the store cart (pickup)
   PATCH  /recipes/{rid} {field, id?, value, revision}   correction (edit in place)
   POST   /recipes/{rid}/cookbooks {cbid}       DELETE /recipes/{rid}/cookbooks/{cb}     DELETE /recipes/{rid}
 
@@ -67,6 +72,7 @@ from recipeagent.domain import (
     render,
     search,
     shares,
+    shopping,
     tags,
     variations,
 )
@@ -450,6 +456,41 @@ def grocery_get(p, e, m):
     return grocery.for_view(p, m[0], r["doc"], scale=_scale(q), system=q.get("units") or "both")
 
 
+def shop_status(p, _e, _m):
+    return shopping.status(p)
+
+
+def shop_connect(p, _e, _m):
+    return {"url": shopping.connect_url(p)}
+
+
+def shop_finish(p, e, _m):
+    b = _body(e)
+    return shopping.finish(p, b.get("code"), b.get("state"))
+
+
+def shop_unlink(p, _e, _m):
+    return shopping.unlink(p)
+
+
+def shop_stores(p, e, _m):
+    return {"stores": shopping.stores(p, _q(e).get("zip"))}
+
+
+def shop_store(p, e, _m):
+    return shopping.set_store(p, _body(e).get("id"))
+
+
+def shop_match(p, e, m):
+    q = _q(e)
+    r = recipes.get(p, m[0], int(q["v"]) if (q.get("v") or "").isdigit() else None)
+    return shopping.match(p, m[0], r["doc"], scale=_scale(q), system=q.get("units") or "both")
+
+
+def shop_cart(p, e, _m):
+    return shopping.add(p, _body(e).get("items"))
+
+
 def grocery_check(p, e, m):
     b = _body(e)
     grocery.check(p, m[0], b.get("key"), bool(b.get("on")))
@@ -491,6 +532,14 @@ ROUTES = [
     ("GET", r"/api/me", me),
     ("PATCH", r"/api/me", me_update),
     ("POST", r"/api/me/health", me_health),
+    ("GET", r"/api/shop", shop_status),
+    ("POST", r"/api/shop/connect", shop_connect),
+    ("POST", r"/api/shop/finish", shop_finish),
+    ("DELETE", r"/api/shop", shop_unlink),
+    ("GET", r"/api/shop/stores", shop_stores),
+    ("PUT", r"/api/shop/store", shop_store),
+    ("POST", r"/api/shop/cart", shop_cart),
+    ("POST", rf"/api/recipes/{_ID}/shop", shop_match),
     ("GET", r"/api/cookbooks", cb_list),
     ("POST", r"/api/cookbooks", cb_create),
     ("GET", rf"/api/cookbooks/{_ID}", cb_get),

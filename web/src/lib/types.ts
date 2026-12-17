@@ -81,7 +81,13 @@ export interface Proposal { propid: string; base: number; fbid?: string | null; 
 export interface Preference { prefid: string; statement: string; items: string[]; pid: string | null; who: string }
 export interface HouseConflict extends Preference { ingredients: string[] }
 export interface InboxItem { rid: string; title: string; fbid: string; text: string; at: string; by: string; status: string; seen: boolean }
-export interface GroceryItem { key: string; amount: string; item: string; note?: string | null }
+export interface GroceryItem { key: string; amount: string; item: string; note?: string | null; qty?: number | null; unit?: string | null }
 export interface Grocery { groups: { aisle: string; label: string; items: GroceryItem[] }[]; checked: string[]; text: string }
 export interface ShareLink { token: string; n: number | null; at: string; path: string; yours?: boolean }
 export interface PublicRecipe { title: string; image?: string | null; source: SourceMeta; view: RecipeView }
+export interface Store { id: string; chain: string; name: string; address: string }
+export interface ShopStatus { available: boolean; linked: boolean; store: Store | null; cart_url?: string }
+export interface ShopProduct { upc: string; brand: string; description: string; size: string; price: number | null;
+  promo: number | null; image: string; pickup: boolean; in_stock: boolean; quantity: number }
+export interface ShopItem extends GroceryItem { products: ShopProduct[]; pick: number; remembered?: boolean; have?: boolean; error?: string }
+export interface ShopMatch { store: Store; items: ShopItem[]; cart_url: string }
