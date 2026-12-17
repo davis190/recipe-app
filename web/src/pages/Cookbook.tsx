@@ -80,7 +80,8 @@ export default function Cookbook() {
       {renaming === null ? (
         <div className="title-row">
           <h1>{cookbook.name}</h1>
-          {isOwner && <button className="link" onClick={() => setRenaming(cookbook.name)}>Rename</button>}
+          {isOwner && !cookbook.default && <button className="link" onClick={() => setRenaming(cookbook.name)}>Rename</button>}
+          <span className="muted small grow right">{cookbook.default ? "Just you" : `${members.length} ${members.length === 1 ? "person" : "people"}`}{list.data && !isFiltered(filters) ? ` · ${list.data.recipes.length} recipe${list.data.recipes.length === 1 ? "" : "s"}` : ""}</span>
         </div>
       ) : (
         <form className="row" onSubmit={rename}>
@@ -90,14 +91,15 @@ export default function Cookbook() {
         </form>
       )}
 
-      {canEdit && <ImportBox cbid={cbid!} onDone={refresh} />}
+      {canEdit && <ImportBox cbid={cbid!} onDone={refresh} compact />}
 
       {!isFiltered(filters) && next.data && next.data.recipes.length > 0 && (
         <section className="card">
           <h2>📌 Cook next</h2>
-          <ol className="nextlist">
+          <ol className="nextlist" aria-label="Cook next, in order">
             {next.data.recipes.map((r, i, all) => (
-              <li key={r.rid} className="member">
+              <li key={r.rid} className="nextitem">
+                <span className="num">{i + 1}</span>
                 <Link className="grow" to={`/recipes/${r.rid}`}>{r.title}</Link>
                 {r.total_min ? <span className="muted small">{r.total_min} min</span> : null}
                 {canEdit && <>
@@ -116,7 +118,8 @@ export default function Cookbook() {
       )}
       {list.error && <p className="error">{list.error}</p>}
       {list.data && list.data.recipes.length === 0 && (
-        <section className="card empty"><p className="muted">{isFiltered(filters) ? "No recipes match." : `No recipes yet${canEdit ? " — paste a link or recipe text above" : ""}.`}</p></section>
+        <section className="card empty">{isFiltered(filters) ? <p className="muted">No recipes match. <button className="link" onClick={() => setFilters(NO_FILTERS)}>Clear filters</button></p> : (
+          <><p><strong>No recipes here yet.</strong></p><p className="muted">{canEdit ? "Paste a link or upload a photo above to add the first one." : "Recipes the owner adds will show up here."}</p></>)}</section>
       )}
       {list.data && list.data.recipes.length > 0 && (
         <ul className="cards recipes">
@@ -142,10 +145,10 @@ export default function Cookbook() {
       )}
 
       {cookbook.default ? (
-        <p className="muted small">This is your private cookbook. Create another cookbook to share recipes with people.</p>
+        <p className="muted small">This is your private cookbook. To share recipes, create a cookbook from Home and invite people to it.</p>
       ) : (
-        <section className="card">
-          <h2>People</h2>
+        <details className="card" open={members.length + invites.length < 2}>
+          <summary><h2 className="inline">Sharing</h2> <span className="muted small">{members.map((m) => m.name.split(" ")[0]).join(", ")}{invites.length ? ` + ${invites.length} invited` : ""}</span></summary>
           <ul className="list">
             {members.map((m) => {
               const self = m.pid === myPid;
@@ -195,10 +198,10 @@ export default function Cookbook() {
                 Show their family's ratings in this cookbook
               </label>
               <button className="primary" disabled={act.busy || !email}>Share</button>
-              <p className="muted small">Editors can add recipes, fix mistakes and manage tags. Viewers can browse, rate and leave feedback.</p>
+              <p className="muted small">Editors can add recipes, fix mistakes and manage tags. Viewers can browse, rate and leave feedback. They'll get access when they sign in with that Google email.</p>
             </form>
           )}
-        </section>
+        </details>
       )}
 
       {act.error && <p className="error">{act.error}</p>}

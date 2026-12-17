@@ -33,8 +33,7 @@ export function RatingPanel({ ratings, raters, busy, onRate }: {
   const raterIds = new Set(raters.map((r) => r.pid));
   const others = ratings.filter((r) => !raterIds.has(r.pid));
   return (
-    <section className="card">
-      <h2>Ratings</h2>
+    <div className="ratings">
       <ul className="list">
         {raters.map((p) => (
           <li key={p.pid} className="member">
@@ -43,7 +42,7 @@ export function RatingPanel({ ratings, raters, busy, onRate }: {
               {RATINGS.map((r) => (
                 <button key={r.value} disabled={busy} className={current[p.pid] === r.value ? "on" : ""} aria-pressed={current[p.pid] === r.value}
                   onClick={() => onRate(p.pid, current[p.pid] === r.value ? null : r.value)} title={current[p.pid] === r.value ? "Click again to clear" : r.label}>
-                  <span aria-hidden>{r.icon}</span> {r.label}
+                  <span aria-hidden>{r.icon}</span> <span className="lbl">{r.label}</span>
                 </button>
               ))}
             </span>
@@ -51,7 +50,7 @@ export function RatingPanel({ ratings, raters, busy, onRate }: {
         ))}
       </ul>
       {others.length > 0 && <p className="small">Others: <RatingChips chips={others} max={20} /></p>}
-      <p className="muted small">You rate for yourself and your household. Other cookbook members see your ratings; your family's only where you've turned on “Show my family's ratings”.</p>
-    </section>
+      <p className="muted small">You can rate for everyone in your household. Cookbook members see your rating; your family's only where you've turned on “Show my family's ratings”.</p>
+    </div>
   );
 }

@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import CookMode from "../components/CookMode";
+import ListView, { defaultView } from "../components/ListView";
+import { RecipeImage } from "../components/RecipeCard";
 import RecipeTable from "../components/RecipeTable";
+import { Logo } from "../components/Icon";
 import type { PublicRecipe } from "../lib/types";
 
 /** /s/<token>: a recipe someone shared. No sign-in; the API returns nothing personal. */
@@ -30,19 +33,21 @@ export default function Shared({ cook = false }: { cook?: boolean }) {
   if (cook) return <CookMode view={v} storeKey={`s.${token}`} back={`/s/${token}?scale=${scale}`} />;
   const src = data.source;
   const creator = src.creator?.name || src.creator?.handle;
-  const shown = tab ?? (v.table.prefer === "table" && v.table.cells.length ? "table" : "list");
+  const shown = tab ?? defaultView(v);
   return (
     <article className="page recipe shared">
-      <header className="rhead">
-        {data.image && <img src={data.image} alt="" className="hero" referrerPolicy="no-referrer" />}
-        <div>
+      <Link to="/" className="brand"><Logo /> <span>Recipes</span></Link>
+      <header className={`rhead${data.image ? "" : " noimage"}`}>
+        {data.image && <RecipeImage src={data.image} title={v.title} className="hero" />}
+        <div className="rhead-text">
           <h1>{v.title}</h1>
           <p className="muted small">
             {creator && <>By {creator} · </>}
             {src.url ? <a href={src.url} target="_blank" rel="noreferrer noopener">{src.site || "Original"}</a> : "Shared recipe"}
           </p>
           {v.summary && <p>{v.summary}</p>}
-          {v.servings.value != null && <p className="small">Serves {v.servings.value} · {v.times.total.text && `Total ${v.times.total.text}`}</p>}
+          {v.servings.value != null && <p className="small">Serves {v.servings.value}{v.times.total.text && ` · Total ${v.times.total.text}`}</p>}
+          <div className="actions"><Link className="primary" to={`/s/${token}/cook?scale=${scale}`}>Cook</Link></div>
         </div>
       </header>
       <div className="controls">
@@ -53,16 +58,10 @@ export default function Shared({ cook = false }: { cook?: boolean }) {
           <button role="tab" aria-selected={shown === "table"} className={shown === "table" ? "on" : ""} onClick={() => setTab("table")} disabled={!v.table.cells.length}>Table</button>
           <button role="tab" aria-selected={shown === "list"} className={shown === "list" ? "on" : ""} onClick={() => setTab("list")}>List</button>
         </div>
-        <Link className="button" to={`/s/${token}/cook?scale=${scale}`}>Cook mode</Link>
       </div>
-      {shown === "table" ? <RecipeTable view={v} /> : (
-        <div className="listview">
-          <section><h2>Ingredients</h2><ul className="ings">{v.ingredients.map((i) => <li key={i.id}>{i.amount && <strong>{i.amount} </strong>}{i.item}{i.note && <span className="muted">, {i.note}</span>}</li>)}</ul></section>
-          <section><h2>Method</h2><ol className="method">{(v.instructions.length ? v.instructions : v.steps.map((s) => s.detail)).map((s, n) => <li key={n}>{s}</li>)}</ol></section>
-        </div>
-      )}
+      {shown === "table" ? <RecipeTable view={v} /> : <ListView v={v} />}
       {v.notes.length > 0 && <section className="card"><h2>Notes</h2><ul>{v.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></section>}
-      <p className="muted small">Shared from <Link to="/">Recipes</Link>.</p>
+      <p className="card cta">Shared with <strong>Recipes</strong> — save recipes from any site, video or cookbook photo in one tidy format. <Link to="/signin">Try it free →</Link></p>
     </article>
   );
 }

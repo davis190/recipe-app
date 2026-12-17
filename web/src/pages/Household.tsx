@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../lib/api";
+import { logout } from "../lib/auth";
 import type { HouseholdPerson, Me, Preference } from "../lib/types";
 import { useAction, useLoad } from "../lib/useLoad";
 
@@ -27,11 +28,11 @@ function PersonRow({ p, onDone }: { p: HouseholdPerson; onDone: () => void }) {
           <div className="grow">
             <strong>{p.name}</strong>{p.you && <span className="muted"> (you)</span>}
             <div className="muted small">
-              {p.has_login ? "Has a login" : p.pending_email ? `Login invite sent to ${p.pending_email}` : "No login — you rate for them"}
+              {p.you ? "That’s you" : p.has_login ? "Signs in themselves" : p.pending_email ? `Invite sent to ${p.pending_email}` : "You rate for them"}
             </div>
           </div>
           <button className="link" onClick={() => { setValue(p.name); setMode("rename"); }}>Rename</button>
-          {!p.has_login && !p.pending_email && <button className="link" onClick={() => { setValue(""); setMode("login"); }}>Attach login</button>}
+          {!p.has_login && !p.pending_email && <button className="link" onClick={() => { setValue(""); setMode("login"); }}>Invite to sign in</button>}
           {p.pending_email && <button className="link" disabled={act.busy} onClick={() => call(`/household/members/${p.pid}/login`, "DELETE")}>Cancel invite</button>}
           {!p.has_login && <button className="link danger" disabled={act.busy} onClick={() => call(`/household/members/${p.pid}`, "DELETE", `Remove ${p.name} from your household?`)}>Remove</button>}
         </>
@@ -123,9 +124,9 @@ export default function Household() {
           </div>
         </section>
       ))}
+      <p className="lede">The people you cook for. You can rate recipes for each of them, and their likes and dislikes shape suggestions.</p>
       <section className="card">
-        <p className="muted small">Everyone here shares house preferences, and you can rate recipes for anyone in your household.
-          Attach a login to let someone rate for themselves.</p>
+        <h2>People</h2>
         <ul className="list">
           {data.household.map((p) => <PersonRow key={p.pid} p={p} onDone={reload} />)}
         </ul>
@@ -136,7 +137,10 @@ export default function Household() {
         {act.error && <p className="error">{act.error}</p>}
       </section>
       <Preferences people={data.household} />
-      <p className="muted small">Signed in as {data.person.email}</p>
+      <section className="card account">
+        <div className="grow"><strong>{data.person.name}</strong><div className="muted small">Signed in as {data.person.email}</div></div>
+        <button className="secondary" onClick={() => logout()}>Sign out</button>
+      </section>
     </div>
   );
 }

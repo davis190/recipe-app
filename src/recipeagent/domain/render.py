@@ -30,9 +30,21 @@ def _original(lo: float, hi: float | None, raw_unit: str | None) -> str:
     if not raw_unit:
         return num
     label = u.key if u and u.dim != "other" else raw_unit           # "Tbs." → "tbsp"; "shot" stays "shot"
-    if label == "cup" and (hi or lo) > 1:
-        label = "cups"
+    if (hi or lo) > 1:
+        label = _plural(label)
     return f"{num} {label}"
+
+
+# Count words that read wrong in the singular ("4 clove garlic"). Anything else is shown as the source wrote it.
+COUNT_PLURALS = {"cup": "cups", "clove": "cloves", "can": "cans", "slice": "slices", "sprig": "sprigs",
+                 "stalk": "stalks", "bunch": "bunches", "package": "packages", "pkg": "packages", "head": "heads",
+                 "piece": "pieces", "pinch": "pinches", "jar": "jars", "bag": "bags", "stick": "sticks",
+                 "handful": "handfuls", "sheet": "sheets", "bottle": "bottles", "box": "boxes", "dash": "dashes",
+                 "leaf": "leaves", "fillet": "fillets", "strip": "strips", "envelope": "envelopes", "drop": "drops"}
+
+
+def _plural(label: str) -> str:
+    return COUNT_PLURALS.get(label.lower(), label)
 
 
 def amount(ing: dict, scale: float = 1.0, system: str = "both") -> str:

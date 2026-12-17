@@ -120,3 +120,10 @@ def test_a_temperature_the_source_never_gave_is_converted_by_code_not_stated():
                                                                    "prov": "derived"}
     assert temp(350, 177, "Preheat to 350°F.") == {"f": 350, "c": units.f_to_c(350), "prov": "derived"}
     assert temp(130, 54.5, "Set the bath to 130°F (54.5°C).") == {"f": 130, "c": 54.5, "prov": "stated"}
+
+
+def test_count_units_read_naturally_when_more_than_one():
+    assert render.amount({"qty": 4, "unit": "clove"}) == "4 cloves"
+    assert render.amount({"qty": 1, "unit": "clove"}) == "1 clove"
+    assert render.amount({"qty": 1, "unit": "can"}, scale=2) == "2 cans"
+    assert render.amount({"qty": 2, "unit": "shot"}) == "2 shot"          # unknown words stay as written

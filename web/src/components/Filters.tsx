@@ -17,8 +17,8 @@ export function toQuery(f: FilterState): string {
 }
 
 /** Search box + filters. The text box is debounced; the rest apply at once. */
-export default function Filters({ value, onChange, tags, myPid, cookNext = true }: {
-  value: FilterState; onChange: (f: FilterState) => void; tags?: Tag[]; myPid?: string; cookNext?: boolean;
+export default function Filters({ value, onChange, tags, myPid, cookNext = true, autoFocus = false }: {
+  value: FilterState; onChange: (f: FilterState) => void; tags?: Tag[]; myPid?: string; cookNext?: boolean; autoFocus?: boolean;
 }) {
   const [q, setQ] = useState(value.q);
   useEffect(() => {
@@ -27,8 +27,8 @@ export default function Filters({ value, onChange, tags, myPid, cookNext = true 
   }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="filters">
-      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search titles, ingredients, tags, creators…" aria-label="Search recipes" />
-      <div className="row">
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search titles, ingredients, tags, creators…" aria-label="Search recipes" autoFocus={autoFocus} />
+      <div className="row filterrow">
         {tags && tags.length > 0 && (
           <select value={value.tag} onChange={(e) => onChange({ ...value, tag: e.target.value })} aria-label="Tag">
             <option value="">All tags</option>
@@ -47,9 +47,7 @@ export default function Filters({ value, onChange, tags, myPid, cookNext = true 
           <option value="60">≤ 1 hour</option>
         </select>
         {cookNext && (
-          <label className="check">
-            <input type="checkbox" checked={value.cook_next} onChange={(e) => onChange({ ...value, cook_next: e.target.checked })} /> Cook next
-          </label>
+          <button className={`chip${value.cook_next ? " on" : ""}`} aria-pressed={value.cook_next} onClick={() => onChange({ ...value, cook_next: !value.cook_next })}>📌 Cook next</button>
         )}
         {isFiltered(value) && <button className="link" onClick={() => { setQ(""); onChange(NO_FILTERS); }}>Clear</button>}
       </div>

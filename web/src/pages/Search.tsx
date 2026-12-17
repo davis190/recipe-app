@@ -11,11 +11,11 @@ export default function Search() {
   const list = useLoad<{ recipes: RecipeSummary[] }>(`/search${toQuery(filters)}`);
   return (
     <div className="page">
-      <h1>All recipes</h1>
-      <Filters value={filters} onChange={setFilters} myPid={me.data?.person.pid} />
+      <h1>Search</h1>
+      <Filters value={filters} onChange={setFilters} myPid={me.data?.person.pid} autoFocus />
       {list.error && <p className="error">{list.error}</p>}
       {list.data && list.data.recipes.length === 0 && (
-        <section className="card empty"><p className="muted">{isFiltered(filters) ? "No recipes match." : "No recipes yet."}</p></section>
+        <section className="card empty"><p className="muted">{isFiltered(filters) ? "No recipes match — try fewer words or clear a filter." : "No recipes yet. Add one with the Add recipe button."}</p></section>
       )}
       {list.data && list.data.recipes.length > 0 && (
         <ul className="cards recipes">

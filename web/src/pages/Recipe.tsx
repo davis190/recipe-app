@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import Icon from "../components/Icon";
+import ListView, { defaultView } from "../components/ListView";
+import { RecipeImage } from "../components/RecipeCard";
 import { RatingPanel } from "../components/Ratings";
 import RecipeTable from "../components/RecipeTable";
 import TagEditor from "../components/TagEditor";
@@ -27,7 +30,7 @@ function ReviewRow({ item, index, onFix }: { item: ReviewItem; index: number; on
   return (
     <li>
       <span>{item.reason}</span>
-      <span className="row">
+      <span className="row fixrow">
         {numeric && (
           <form className="row" onSubmit={(e) => { e.preventDefault(); onFix(body()).then(() => setValue("")); }}>
             <input value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" size={6} required
@@ -76,7 +79,15 @@ export default function Recipe() {
   const v = data.view;
   const src = data.meta.source;
   const canEdit = (data.role !== "viewer" || data.is_owner) && data.version.main;   // corrections apply to main
-  const shown = tab ?? (v.table.prefer === "table" && v.table.cells.length ? "table" : "list");
+  const shown = tab ?? defaultView(v);
+  const jump = (id: string, open = false) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (open && el instanceof HTMLDetailsElement) el.open = true;
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const allTags = [...new Map(data.cookbooks.flatMap((c) => c.tags).map((t) => [t.slug, t])).values()];
+  const myRating = data.ratings.find((r) => r.you)?.value;
   const set = (k: string, val: string) => { const p = new URLSearchParams(params); p.set(k, val); setParams(p, { replace: true }); };
 
   const fix = async (body: object) => {
@@ -165,21 +176,28 @@ export default function Recipe() {
 
   return (
     <article className="page recipe">
-      <header className="rhead">
-        {data.meta.image && <img src={data.meta.image} alt="" className="hero" referrerPolicy="no-referrer" />}
-        <div>
+      <header className={`rhead${data.meta.image ? "" : " noimage"}`}>
+        {data.meta.image && <RecipeImage src={data.meta.image} title={v.title} className="hero" />}
+        <div className="rhead-text">
           <h1>{v.title}</h1>
-          <p className="muted small">
+          <p className="muted small byline">
             {creator && <>By {creator} · </>}
-            {src.url ? <a href={src.url} target="_blank" rel="noreferrer noopener">{src.site || "Source"}</a> : SOURCE_LABEL[src.kind || "text"]}
+            {src.url ? <a href={src.url} target="_blank" rel="noreferrer noopener">{src.site || "Original recipe"} ↗</a> : SOURCE_LABEL[src.kind || "text"]}
             {src.posted_at && <> · {src.posted_at}</>}
           </p>
           {v.summary && <p>{v.summary}</p>}
           <dl className="facts">
-            {v.servings.value != null && <div><dt>Serves</dt><dd>{v.servings.value}{v.servings.text ? ` (${v.servings.text})` : ""}</dd></div>}
+            {v.servings.value != null && <div><dt>Serves</dt><dd>{v.servings.value}{v.servings.text && v.servings.text !== String(v.servings.value) ? <span className="muted small"> ({v.servings.text})</span> : ""}</dd></div>}
             {times.map((k) => <div key={k}><dt>{k[0].toUpperCase() + k.slice(1)}</dt><dd className={v.times[k].prov !== "stated" ? "est" : ""} title={v.times[k].prov === "derived" ? "Calculated" : v.times[k].prov === "inferred" ? "Estimated" : undefined}>{v.times[k].text}</dd></div>)}
             {v.equipment.length > 0 && <div><dt>Equipment</dt><dd>{v.equipment.join(", ")}</dd></div>}
           </dl>
+          {allTags.length > 0 && <p className="tags headtags">{allTags.map((t) => <span key={t.slug} className="tag">{t.name}</span>)}</p>}
+          <div className="actions">
+            <Link className="primary" to={`/recipes/${rid}/cook?${qs}`}><Icon name="pot" size={18} /> Cook</Link>
+            <button className="secondary" onClick={() => jump("grocery", true)}><Icon name="cart" size={18} /> Grocery list</button>
+            <button className="secondary" onClick={() => jump("rate")}><Icon name="star" size={18} /> {myRating ? "Rated" : "Rate"}</button>
+            <button className="secondary" onClick={() => jump("more", true)}><Icon name="share" size={18} /> Share</button>
+          </div>
         </div>
       </header>
 
@@ -216,40 +234,20 @@ export default function Recipe() {
 
       <div className="controls">
         <div className="seg" role="group" aria-label="Scale">
-          {SCALES.map((s) => <button key={s} className={s === scale ? "on" : ""} onClick={() => set("scale", String(s))}>{fmtScale(s)}</button>)}
+          {SCALES.map((s) => <button key={s} className={s === scale ? "on" : ""} aria-pressed={s === scale} onClick={() => set("scale", String(s))}>{fmtScale(s)}</button>)}
         </div>
         <div className="seg" role="group" aria-label="Units">
-          {(["both", "us", "metric"] as const).map((u) => <button key={u} className={u === units ? "on" : ""} onClick={() => set("units", u)}>{u === "both" ? "US + metric" : u === "us" ? "US" : "Metric"}</button>)}
+          {(["both", "us", "metric"] as const).map((u) => <button key={u} className={u === units ? "on" : ""} aria-pressed={u === units} onClick={() => set("units", u)}>{u === "both" ? "US + metric" : u === "us" ? "US" : "Metric"}</button>)}
         </div>
-        <div className="seg" role="tablist" aria-label="View">
-          <button role="tab" aria-selected={shown === "table"} className={shown === "table" ? "on" : ""} onClick={() => setTab("table")} disabled={!v.table.cells.length}>Table</button>
-          <button role="tab" aria-selected={shown === "list"} className={shown === "list" ? "on" : ""} onClick={() => setTab("list")}>List</button>
-        </div>
-        <Link className="button" to={`/recipes/${rid}/cook?${qs}`}>Cook mode</Link>
+        {v.table.cells.length > 0 && (
+          <div className="seg" role="tablist" aria-label="View">
+            <button role="tab" aria-selected={shown === "table"} className={shown === "table" ? "on" : ""} onClick={() => setTab("table")}><Icon name="table" size={16} /> Table</button>
+            <button role="tab" aria-selected={shown === "list"} className={shown === "list" ? "on" : ""} onClick={() => setTab("list")}>List</button>
+          </div>
+        )}
       </div>
 
-      {shown === "table" ? <RecipeTable view={v} /> : (
-        <div className="listview">
-          <section>
-            <h2>Ingredients</h2>
-            <ul className="ings">
-              {v.ingredients.map((i, n) => (
-                <li key={i.id} className={i.prov === "unverified" ? "unverified" : ""}>
-                  {i.group && (n === 0 || v.ingredients[n - 1].group !== i.group) && <h3>{i.group}</h3>}
-                  {i.amount && <strong>{i.amount} </strong>}{i.item}{i.note && <span className="muted">, {i.note}</span>}
-                </li>
-              ))}
-            </ul>
-          </section>
-          <section>
-            <h2>Method</h2>
-            <ol className="method">
-              {(v.instructions.length ? v.instructions : v.steps.map((s) => s.detail)).map((s, n) => <li key={n}>{s}</li>)}
-            </ol>
-          </section>
-        </div>
-      )}
-      {v.table.issues.length > 0 && shown === "list" && <p className="muted small">The table view isn't available for this recipe yet.</p>}
+      {shown === "table" ? <RecipeTable view={v} /> : <ListView v={v} />}
 
       <GroceryPanel rid={rid!} qs={qs} open={params.get("grocery") === "1"} />
 
@@ -272,19 +270,19 @@ export default function Recipe() {
         </section>
       )}
 
-      <RatingPanel ratings={data.ratings} raters={data.raters} busy={busy} onRate={rate} />
-      {!data.version.main && <p className="muted small">Ratings here are for version {data.version.n}.</p>}
-
-      <section className="card">
-        <h2>Feedback</h2>
+      <section className="card" id="rate">
+        <h2>How was it?</h2>
+        <RatingPanel ratings={data.ratings} raters={data.raters} busy={busy} onRate={rate} />
+        {!data.version.main && <p className="muted small">Ratings here are for version {data.version.n}.</p>}
         <FeedbackBox isOwner={data.is_owner} version={data.version.n} busy={busy} onSend={sendFeedback} />
         <FeedbackList items={data.feedback} raters={data.raters} busy={busy} isOwner={data.is_owner}
           onPreference={answerPref} onDraft={(fbid) => draftFrom({ fbid })} />
       </section>
       {error && <p className="error toast" role="alert" onClick={() => setError(null)}>{error} <span className="muted small">(dismiss)</span></p>}
 
-      <section className="card">
-        <h2>In cookbooks</h2>
+      <details className="card more" id="more">
+        <summary><h2 className="inline">Cookbooks, tags &amp; sharing</h2> <span className="muted small">{data.cookbooks.map((c) => c.name).join(", ")}</span></summary>
+        <h3>In cookbooks</h3>
         <ul className="list">
           {data.cookbooks.map((c) => (
             <li key={c.cbid} className="member cbentry">
@@ -306,9 +304,9 @@ export default function Recipe() {
             {addable.map((c) => <option key={c.cbid} value={c.cbid}>{c.name}</option>)}
           </select>
         )}
-      </section>
-      {(data.is_owner || data.role !== "viewer") && <ShareLinks rid={rid!} version={data.version.n} isMain={data.version.main} />}
-      {data.is_owner && <button className="link danger" onClick={remove}>Delete recipe everywhere</button>}
+        {(data.is_owner || data.role !== "viewer") && <ShareLinks rid={rid!} version={data.version.n} isMain={data.version.main} />}
+        {data.is_owner && <p><button className="link danger" onClick={remove}>Delete this recipe everywhere</button></p>}
+      </details>
     </article>
   );
 }

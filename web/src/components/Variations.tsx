@@ -109,14 +109,14 @@ export function FeedbackBox({ isOwner, version, busy, onSend }: {
   const [text, setText] = useState("");
   return (
     <form className="feedback" onSubmit={async (e) => { e.preventDefault(); if (await onSend(text)) setText(""); }}>
-      <label htmlFor="fb" className="small"><strong>How did it go?</strong> {isOwner
-        ? "Say what you'd change — I'll suggest a variation."
-        : "Your note goes to the person who added this recipe."}</label>
+      <label htmlFor="fb" className="small"><strong>Anything you'd change?</strong> <span className="muted">{isOwner
+        ? "Tell us and we'll suggest a tweaked version — you choose what to keep."
+        : "Your note goes to the person who added this recipe."}</span></label>
       <textarea id="fb" value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={1000}
         placeholder="e.g. too cinnamon forward, or needed 10 more minutes" />
       <div className="row">
         <button className="primary" disabled={busy || !text.trim()}>{isOwner ? "Suggest a variation" : "Send feedback"}</button>
-        <span className="muted small">About version {version}</span>
+        {version > 1 && <span className="muted small">About version {version}</span>}
       </div>
     </form>
   );

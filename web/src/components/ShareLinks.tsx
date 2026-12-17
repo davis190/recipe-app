@@ -23,8 +23,8 @@ export default function ShareLinks({ rid, version, isMain }: { rid: string; vers
   };
   const copy = async (l: ShareLink) => { try { await navigator.clipboard.writeText(url(l)); setCopied(l.token); } catch { /* ignore */ } };
   return (
-    <section className="card">
-      <h2>Public link</h2>
+    <section className="sharelinks">
+      <h3>Public link</h3>
       <p className="muted small">Anyone with the link sees the recipe, the table and who it's by — never ratings, family names or notes.
         Search engines are asked not to list it.</p>
       <ul className="list">
@@ -37,7 +37,7 @@ export default function ShareLinks({ rid, version, isMain }: { rid: string; vers
           </li>
         ))}
       </ul>
-      <button onClick={create}>{isMain ? "Make a public link" : `Make a public link to version ${version}`}</button>
+      <button className="secondary" onClick={create}>{isMain ? "Make a public link" : `Make a public link to version ${version}`}</button>
       {error && <p className="error small">{error}</p>}
     </section>
   );

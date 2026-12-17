@@ -50,7 +50,7 @@ export default function CookMode({ view, storeKey, back }: { view: RecipeView; s
   return (
     <div className="cook">
       <header className="cookbar">
-        <Link to={back} className="link">✕ Exit</Link>
+        <Link to={back} className="link">✕ Close</Link>
         <span className="muted small">{view.title} · step {cur + 1} of {steps.length}{awake ? " · screen stays on" : ""}</span>
         <button className="link" onClick={() => { setDone([]); setCur(0); }}>Start over</button>
       </header>

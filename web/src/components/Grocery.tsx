@@ -24,7 +24,7 @@ export default function GroceryPanel({ rid, qs, open }: { rid: string; qs: strin
   const left = g ? g.groups.reduce((n, x) => n + x.items.filter((i) => !g.checked.includes(i.key)).length, 0) : 0;
 
   return (
-    <details className="card grocery" open={open}>
+    <details className="card grocery" id="grocery" open={open}>
       <summary><h2>Grocery list</h2>{g && <span className="muted small"> {left} to get</span>}</summary>
       {error && <p className="error small">{error}</p>}
       {g && g.groups.map((grp) => (
@@ -43,8 +43,8 @@ export default function GroceryPanel({ rid, qs, open }: { rid: string; qs: strin
         </section>
       ))}
       <div className="row">
-        <button onClick={copy}>{copied ? "Copied" : "Copy"}</button>
-        {"share" in navigator && <button onClick={share}>Share…</button>}
+        <button onClick={copy}>{copied ? "Copied" : "Copy list"}</button>
+        {"share" in navigator && <button onClick={share}>Send list…</button>}
         <button className="link" onClick={() => call("DELETE")} disabled={!g?.checked.length}>New trip</button>
       </div>
       <p className="muted small">Scaled to the servings above. Copy leaves out what you've checked off.</p>

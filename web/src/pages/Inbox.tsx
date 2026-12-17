@@ -9,9 +9,12 @@ export default function Inbox() {
   if (!data) return <div className="page"><p className="muted">Loading…</p></div>;
   return (
     <div className="page">
-      <h1>Feedback</h1>
-      <p className="muted small">What other people said about recipes you added. Open one to turn it into a variation.</p>
-      {data.inbox.length === 0 ? <p className="muted">Nothing yet.</p> : (
+      <h1>Inbox</h1>
+      <p className="lede">Notes people left on recipes you added. Open one to turn it into a tweaked version.</p>
+      {data.inbox.length === 0 ? (
+        <section className="card empty"><p><strong>Nothing here yet.</strong></p>
+          <p className="muted">When someone you share a cookbook with says how a recipe went, it shows up here.</p></section>
+      ) : (
         <ul className="list card">
           {data.inbox.map((f) => (
             <li key={f.fbid} className="member">
