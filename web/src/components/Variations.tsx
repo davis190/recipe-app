@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Feedback, HouseConflict, Proposal, Rater, RecipeResponse } from "../lib/types";
 import { RatingChips } from "./Ratings";
 
@@ -123,14 +123,16 @@ export function FeedbackBox({ isOwner, version, busy, onSend }: {
 }
 
 const STATUS: Record<string, string> = {
-  open: "Saved", drafting: "Working on a suggestion…", proposed: "Suggestion waiting", accepted: "Became a new version",
+  open: "Saved", drafting: "Working on a suggestion…", proposed: "Suggested variation below", accepted: "Became a new version",
   discarded: "Suggestion discarded", noted: "No change needed",
 };
 
 /** Feedback history (owner: everyone's; others: their own), with the "house preference?" question. */
-export function FeedbackList({ items, raters, busy, onPreference, onDraft, isOwner }: {
+export function FeedbackList({ items, raters, busy, onPreference, onDraft, isOwner, proposalFor }: {
   items: Feedback[]; raters: Rater[]; busy: boolean; isOwner: boolean;
   onPreference: (fbid: string, scope: string) => void; onDraft: (fbid: string) => void;
+  /** The suggested variation drafted from this feedback, shown right under it. */
+  proposalFor?: (f: Feedback) => ReactNode;
 }) {
   if (!items.length) return null;
   const family = raters.filter((r) => !r.you);
@@ -152,6 +154,7 @@ export function FeedbackList({ items, raters, busy, onPreference, onDraft, isOwn
                 </div>
               </div>
             )}
+            {proposalFor?.(f)}
           </div>
           {isOwner && ["open", "discarded", "noted"].includes(f.status) && (
             <button className="link" disabled={busy} onClick={() => onDraft(f.fbid)}>Suggest a variation</button>

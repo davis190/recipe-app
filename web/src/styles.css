@@ -273,6 +273,8 @@ h2.inline { display: inline; margin: 0; }
 .proposal .changes { list-style: none; padding-left: 0; }
 .proposal .check { align-items: flex-start; gap: .55rem; }
 .proposal.focus { outline: 2px solid var(--accent); }
+.fblist .proposal { margin: 10px 0 0; box-shadow: none; background: var(--accent-soft); }
+.fblist .proposal h2 { font-size: 1.05rem; }
 .feedback { display: grid; gap: .5rem; margin: 14px 0 .8rem; padding-top: 14px; border-top: 1px solid var(--line); }
 .feedback textarea { width: 100%; resize: vertical; }
 .fblist li { align-items: flex-start; }

@@ -11,7 +11,7 @@ import NutritionPanel from "../components/Nutrition";
 import ShareLinks from "../components/ShareLinks";
 import { FeedbackBox, FeedbackList, HousePanel, ProposalCard, VersionBar } from "../components/Variations";
 import { api } from "../lib/api";
-import type { CookbookSummary, RatingValue, RecipeResponse, ReviewItem, TagRef } from "../lib/types";
+import type { CookbookSummary, Proposal, RatingValue, RecipeResponse, ReviewItem, TagRef } from "../lib/types";
 
 const SCALES = [0.5, 1, 2, 3];
 const SOURCE_LABEL: Record<string, string> = { text: "Pasted text", photo: "From photos", pdf: "From a PDF", video: "From a video", url: "Web", social: "Social" };
@@ -170,6 +170,14 @@ export default function Recipe() {
     try { await api(`/recipes/${rid}`, { method: "DELETE" }); nav("/"); } catch (e) { setError((e as Error).message); }
   };
 
+  // A suggestion drafted from feedback shows under that feedback; one from a house preference stays at the top.
+  const fromFeedback = (p: Proposal) => !!p.fbid && data.feedback.some((f) => f.fbid === p.fbid);
+  const proposalCard = (p: Proposal) => (
+    <ProposalCard key={p.propid} p={p} focus={p.propid === focus} busy={busy}
+      onAccept={(skip) => accept(p.propid, skip)} onDiscard={() => discard(p.propid)}
+      onRetry={() => draftFrom({ fbid: p.fbid! })} />
+  );
+
   const addable = mine.filter((c) => c.role !== "viewer" && !data.cookbooks.some((x) => x.cbid === c.cbid));
   const creator = src.creator?.name || src.creator?.handle;
   const times = (["prep", "cook", "total"] as const).filter((k) => v.times[k].text);
@@ -203,11 +211,7 @@ export default function Recipe() {
 
       <VersionBar data={data} onView={viewVersion} onPin={pin} busy={busy} />
 
-      {data.proposals.map((p) => (
-        <ProposalCard key={p.propid} p={p} focus={p.propid === focus} busy={busy}
-          onAccept={(skip) => accept(p.propid, skip)} onDiscard={() => discard(p.propid)}
-          onRetry={() => draftFrom({ fbid: p.fbid! })} />
-      ))}
+      {data.proposals.filter((p) => !fromFeedback(p)).map(proposalCard)}
 
       <HousePanel house={data.house} isOwner={data.is_owner} busy={busy}
         onSuggest={(prefid) => draftFrom({ prefid })} onDismiss={dismissPref} />
@@ -276,7 +280,8 @@ export default function Recipe() {
         {!data.version.main && <p className="muted small">Ratings here are for version {data.version.n}.</p>}
         <FeedbackBox isOwner={data.is_owner} version={data.version.n} busy={busy} onSend={sendFeedback} />
         <FeedbackList items={data.feedback} raters={data.raters} busy={busy} isOwner={data.is_owner}
-          onPreference={answerPref} onDraft={(fbid) => draftFrom({ fbid })} />
+          onPreference={answerPref} onDraft={(fbid) => draftFrom({ fbid })}
+          proposalFor={(f) => data.proposals.filter((p) => p.fbid === f.fbid).map(proposalCard)} />
       </section>
       {error && <p className="error toast" role="alert" onClick={() => setError(null)}>{error} <span className="muted small">(dismiss)</span></p>}
 
