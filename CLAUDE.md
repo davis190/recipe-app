@@ -16,7 +16,7 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
     `cookbooks.py` (cookbooks, roles, sharing, invites, show_family_ratings), `access.py` (role checks),
     `ids.py`, `errors.py` (DomainError → HTTP status), `recipes.py` (recipes in several cookbooks, versions,
     corrections), `tags.py` (tags per cookbook, the AI tagger's rules, cook next), `ratings.py` (ratings +
-    who sees them), `variations.py` (feedback, suggested variations as diffs applied by code, versions, pin, inbox),
+    who sees them), `cooked.py` (cooked-it log + kitchen notes; "cooked before" per household), `variations.py` (feedback, suggested variations as diffs applied by code, versions, pin, inbox),
     `preferences.py` (house preferences + conflicts), `grocery.py` (grocery list + check-offs), `shopping.py` (online grocery cart: store link, product picks — the `shopper` model chooses among the store's products, code checks it — packs to buy, add for pickup), `shares.py` (public
     share links), `nutrition.py` (healthagent nutrition per version, Log as meal — who sees it), `search.py` (word search + filters), `dedupe.py` (looks-like-the-same-dish), `schema.py` (extraction JSON schema + `normalize`: grounding, provenance, derived values, review
     list), `table.py` (tabular layout from the step graph), `units.py` (all unit math), `render.py` (display view)

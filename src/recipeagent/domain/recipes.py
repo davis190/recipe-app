@@ -127,6 +127,9 @@ def _link(rid: str, cbid: str, pid: str, m: dict) -> None:
            "fp": m.get("fp") or [], "tags": [],
            "ratings": ratings.main_map(rid, m["main"]), "added_by": pid, "at": ids.now()})
     t.put({"pk": f"RECIPE#{rid}", "sk": f"CB#{cbid}", "cbid": cbid})
+    from recipeagent.domain import cooked
+
+    cooked._sync_entries(rid)
 
 
 def list_in(actor: dict, cbid: str, q: dict | None = None) -> list[dict]:

@@ -28,6 +28,7 @@ export default function RecipeCard({ r, cbid, showCookbook = false, hideNext = f
       <div className="thumb">
         <RecipeImage src={r.image} title={r.title} className="rimg" />
         {next && !hideNext && <span className="tag next onimg">📌 Cook next</span>}
+        {r.cooked && <span className="tag cookedtag onimg" title="Your household has cooked this">✓ Cooked</span>}
       </div>
       <div className="rbody">
         <span className="rtitle">{r.title}</span>

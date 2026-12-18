@@ -10,7 +10,7 @@ Semantic search ("something quick with chicken thighs") arrives with the assista
 from __future__ import annotations
 
 from recipeagent import db
-from recipeagent.domain import cookbooks, dedupe, ratings, recipes, tags
+from recipeagent.domain import cookbooks, cooked, dedupe, people, ratings, recipes, tags
 from recipeagent.domain.errors import Invalid
 
 MAX_RESULTS = 200
@@ -19,7 +19,8 @@ MAX_RESULTS = 200
 def _filters(q: dict) -> dict:
     f = {"q": (q.get("q") or "").strip()[:200], "tag": q.get("tag") or None, "cook_next": q.get("cook_next") in
          ("1", "true", True), "creator": (q.get("creator") or "").strip().lower() or None,
-         "platform": q.get("platform") or None, "rated": None, "max_min": None}
+         "platform": q.get("platform") or None, "rated": None, "max_min": None,
+         "cooked": q.get("cooked") if q.get("cooked") in ("yes", "no") else None}
     if q.get("max_min"):
         try:
             f["max_min"] = int(q["max_min"])
@@ -68,6 +69,7 @@ def search(actor: dict, q: dict, only_cbid: str | None = None) -> list[dict]:
     hits: dict[str, dict] = {}
     names: dict = {}
     allowed_cache: dict = {}
+    household = {p["pid"] for p in people.household_members(actor["household"])}
     for cb in mine:
         cbid = cb["cbid"]
         catalog = {t["slug"]: t for t in db.data().query(f"CB#{cbid}", "TAG#")}
@@ -87,6 +89,9 @@ def search(actor: dict, q: dict, only_cbid: str | None = None) -> list[dict]:
                 c = src.get("creator") or {}
                 if f["creator"] not in f"{c.get('name') or ''} {c.get('handle') or ''}".lower():
                     continue
+            made = cooked.cooked_before(actor, e, household)
+            if f["cooked"] and made != (f["cooked"] == "yes"):
+                continue
             chips = ratings.chips(actor, e.get("ratings") or {}, allowed, names)
             if f["rated"]:
                 who, values = f["rated"]
@@ -99,7 +104,8 @@ def search(actor: dict, q: dict, only_cbid: str | None = None) -> list[dict]:
             h = hits.get(rid)
             if not h:
                 h = hits[rid] = {"rid": rid, "title": e["title"], "image": recipes.image_url(e), "source": src,
-                                 "total_min": e.get("total_min"), "ratings": chips, "cookbooks": [], "score": 0,
+                                 "total_min": e.get("total_min"), "ratings": chips, "cooked": made,
+                                 "cookbooks": [], "score": 0,
                                  "at": e.get("at", "")}
             h["score"] = max(h["score"], score)
             h["cookbooks"].append({"cbid": cbid, "name": cb["name"], "tags": tlist, "next": e.get("next")})

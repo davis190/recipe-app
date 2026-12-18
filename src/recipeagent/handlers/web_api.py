@@ -14,7 +14,7 @@ Routes (all under /api):
   DELETE /household/members/{pid}
   POST   /household/members/{pid}/login {email}     DELETE /household/members/{pid}/login
   POST   /household/invites/{pid}/accept       POST /household/invites/{pid}/decline
-  GET    /cookbooks/{cb}/recipes?q=&tag=&cook_next=&rated=&max_min=&creator=&platform=   (search.py)
+  GET    /cookbooks/{cb}/recipes?q=&tag=&cook_next=&rated=&cooked=yes|no&max_min=&creator=&platform=   (search.py)
   GET    /search?…same filters                 across every cookbook the caller is in
   GET    /cookbooks/{cb}/tags                  POST /cookbooks/{cb}/tags {name}
   PATCH  /cookbooks/{cb}/tags/{slug} {name}    rename (merges into an existing name)   DELETE …/tags/{slug}
@@ -34,6 +34,7 @@ Routes (all under /api):
   POST   /recipes/{rid}/house/{pf}/dismiss     "not for this recipe"
   GET    /preferences                          POST /preferences {statement, items, scope}   DELETE /preferences/{pf}
   GET    /inbox                                feedback on your recipes from other people
+  POST   /recipes/{rid}/cooked {cooked, day?, note?}   DELETE /recipes/{rid}/cooked/{ck}   (cooked.py)
   GET    /recipes/{rid}/grocery?v=&scale=&units=   PUT …/grocery {key, on}   DELETE …/grocery ("new trip")
   GET    /recipes/{rid}/shares                 POST /recipes/{rid}/shares {version?}   DELETE …/shares/{token}
   GET    /public/shares/{token}?scale=&units=  NO AUTH — the shared recipe, nothing personal (shares.py)
@@ -63,6 +64,7 @@ from urllib.parse import unquote
 from recipeagent import imports
 from recipeagent.domain import (
     cookbooks,
+    cooked,
     grocery,
     nutrition,
     people,
@@ -312,6 +314,7 @@ def _view(p, rid: str, e: dict, n: int | None = None) -> dict:
     return {k: r[k] for k in keys} | {
         "view": render.view(r["doc"], scale=scale, system=q.get("units") or "both"),
         "versions": variations.versions(p, rid), "feedback": variations.feedback_for(p, rid),
+        "cooked": cooked.summary(p, rid),
         "proposals": variations.proposals(p, rid),
         "nutrition": nutrition.for_view(p, rid, r["version"]["n"], r["doc"])}
 
@@ -456,6 +459,15 @@ def grocery_get(p, e, m):
     return grocery.for_view(p, m[0], r["doc"], scale=_scale(q), system=q.get("units") or "both")
 
 
+def cooked_add(p, e, m):
+    b = _body(e)
+    return {"cooked": cooked.add(p, m[0], cooked=bool(b.get("cooked")), day=b.get("day"), note=b.get("note"))}
+
+
+def cooked_remove(p, _e, m):
+    return {"cooked": cooked.remove(p, m[0], m[1])}
+
+
 def shop_status(p, _e, _m):
     return shopping.status(p)
 
@@ -589,6 +601,8 @@ ROUTES = [
     ("POST", r"/api/preferences", pref_create),
     ("DELETE", rf"/api/preferences/{_ID}", pref_delete),
     ("GET", r"/api/inbox", inbox_get),
+    ("POST", rf"/api/recipes/{_ID}/cooked", cooked_add),
+    ("DELETE", rf"/api/recipes/{_ID}/cooked/{_ID}", cooked_remove),
     ("GET", rf"/api/recipes/{_ID}/grocery", grocery_get),
     ("PUT", rf"/api/recipes/{_ID}/grocery", grocery_check),
     ("DELETE", rf"/api/recipes/{_ID}/grocery", grocery_reset),

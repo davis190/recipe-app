@@ -33,6 +33,7 @@ export interface Tag extends TagRef { source: "ai" | "person"; count?: number }
 export interface RecipeSummary {
   rid: string; title: string; image?: string | null; source: SourceMeta; total_min?: number | null;
   ratings?: RatingChip[]; cookbooks?: { cbid: string; name: string; tags: TagRef[]; next?: number | null }[];
+  cooked?: boolean;
 }
 export interface UploadSlot { key: string; name: string; url: string; fields: Record<string, string> }
 export interface ImportJob { id: string; status: "queued" | "running" | "done" | "failed"; error?: string | null; stage?: string | null; kind?: string;
@@ -58,7 +59,8 @@ export interface RecipeResponse {
     media: { type: string; url: string }[] };
   version: { n: number; kind: string; revision: number; main: boolean; summary?: string | null; based_on?: number | null; changes: Change[] };
   role: Role; is_owner: boolean; cookbooks: { cbid: string; name: string; role: Role; tags: TagRef[]; cook_next: boolean }[];
-  other_cookbooks: number;   // cookbooks holding it that you aren't in (a count only)
+  other_cookbooks: number;
+  cooked: CookedSummary;   // cookbooks holding it that you aren't in (a count only)
   ratings: RatingChip[]; raters: Rater[]; similar: { rid: string; title: string }[];
   view: RecipeView;
   versions: VersionInfo[]; feedback: Feedback[]; proposals: Proposal[]; house: HouseConflict[];
@@ -92,3 +94,5 @@ export interface ShopProduct { upc: string; brand: string; description: string; 
   promo: number | null; image: string; pickup: boolean; in_stock: boolean; quantity: number }
 export interface ShopItem extends GroceryItem { products: ShopProduct[]; pick: number; remembered?: boolean; have?: boolean; error?: string }
 export interface ShopMatch { store: Store; items: ShopItem[]; cart_url: string }
+export interface CookedEntry { cid: string; by: string; you: boolean; cooked: boolean; day: string; note: string }
+export interface CookedSummary { count: number; last: string | null; before: boolean; entries: CookedEntry[] }

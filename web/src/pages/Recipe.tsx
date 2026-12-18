@@ -6,6 +6,7 @@ import { RecipeImage } from "../components/RecipeCard";
 import { RatingPanel } from "../components/Ratings";
 import RecipeTable from "../components/RecipeTable";
 import TagEditor from "../components/TagEditor";
+import { CookedBadge, CookedPanel } from "../components/Cooked";
 import GroceryPanel from "../components/Grocery";
 import NutritionPanel from "../components/Nutrition";
 import ShareLinks from "../components/ShareLinks";
@@ -215,6 +216,7 @@ export default function Recipe() {
             {times.map((k) => <div key={k}><dt>{k[0].toUpperCase() + k.slice(1)}</dt><dd className={v.times[k].prov !== "stated" ? "est" : ""} title={v.times[k].prov === "derived" ? "Calculated" : v.times[k].prov === "inferred" ? "Estimated" : undefined}>{v.times[k].text}</dd></div>)}
             {v.equipment.length > 0 && <div><dt>Equipment</dt><dd>{v.equipment.join(", ")}</dd></div>}
           </dl>
+          <CookedBadge c={data.cooked} />
           {allTags.length > 0 && <p className="tags headtags">{allTags.map((t) => <span key={t.slug} className="tag">{t.name}</span>)}</p>}
           <div className="actions">
             <Link className="primary" to={`/recipes/${rid}/cook?${qs}`}><Icon name="pot" size={18} /> Cook</Link>
@@ -293,6 +295,7 @@ export default function Recipe() {
       <section className="card" id="rate">
         <h2>How was it?</h2>
         <RatingPanel ratings={data.ratings} raters={data.raters} busy={busy} onRate={rate} />
+        <CookedPanel rid={rid!} c={data.cooked} onChange={(c) => setData({ ...data, cooked: c })} />
         {!data.version.main && <p className="muted small">Ratings here are for version {data.version.n}.</p>}
         <FeedbackBox isOwner={data.is_owner} version={data.version.n} busy={busy} onSend={sendFeedback} />
         <FeedbackList items={data.feedback} raters={data.raters} busy={busy} isOwner={data.is_owner}

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import type { Tag } from "../lib/types";
 
-export interface FilterState { q: string; tag: string; rated: string; cook_next: boolean; max_min: string }
-export const NO_FILTERS: FilterState = { q: "", tag: "", rated: "", cook_next: false, max_min: "" };
-export const isFiltered = (f: FilterState) => !!(f.q || f.tag || f.rated || f.cook_next || f.max_min);
+export interface FilterState { q: string; tag: string; rated: string; cook_next: boolean; max_min: string; cooked: string }
+export const NO_FILTERS: FilterState = { q: "", tag: "", rated: "", cook_next: false, max_min: "", cooked: "" };
+export const isFiltered = (f: FilterState) => !!(f.q || f.tag || f.rated || f.cook_next || f.max_min || f.cooked);
 
 export function toQuery(f: FilterState): string {
   const p = new URLSearchParams();
@@ -12,6 +12,7 @@ export function toQuery(f: FilterState): string {
   if (f.rated) p.set("rated", f.rated);
   if (f.cook_next) p.set("cook_next", "1");
   if (f.max_min) p.set("max_min", f.max_min);
+  if (f.cooked) p.set("cooked", f.cooked);
   const s = p.toString();
   return s ? `?${s}` : "";
 }
@@ -40,6 +41,11 @@ export default function Filters({ value, onChange, tags, myPid, cookNext = true,
           <option value="any:awesome">Someone said Awesome</option>
           <option value="any:awesome,good">Good or better</option>
           {myPid && <option value={`${myPid}:awesome`}>I said Awesome</option>}
+        </select>
+        <select value={value.cooked} onChange={(e) => onChange({ ...value, cooked: e.target.value })} aria-label="Cooked">
+          <option value="">Cooked or not</option>
+          <option value="yes">Cooked before</option>
+          <option value="no">Not cooked yet</option>
         </select>
         <select value={value.max_min} onChange={(e) => onChange({ ...value, max_min: e.target.value })} aria-label="Total time">
           <option value="">Any time</option>

@@ -28,8 +28,16 @@ function useWakeLock() {
 }
 
 /** Full-screen, big-text steps; the current step's ingredients are listed with it; steps check off. */
-export default function CookMode({ view, storeKey, back }: { view: RecipeView; storeKey: string; back: string }) {
+export default function CookMode({ view, storeKey, back, onCooked }: {
+  view: RecipeView; storeKey: string; back: string; onCooked?: () => Promise<void>;
+}) {
   const awake = useWakeLock();
+  const [marked, setMarked] = useState<"no" | "busy" | "yes">("no");
+  const markCooked = async () => {
+    if (!onCooked) return;
+    setMarked("busy");
+    try { await onCooked(); setMarked("yes"); } catch { setMarked("no"); }
+  };
   const key = `cook.${storeKey}`;
   const [done, setDone] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(key) || "[]"); } catch { return []; } });
   const steps = useMemo(() => [...view.steps.filter((s) => s.kind === "prep"), ...view.steps.filter((s) => s.kind !== "prep")], [view]);
@@ -76,7 +84,11 @@ export default function CookMode({ view, storeKey, back }: { view: RecipeView; s
       </main>
       <footer className="cooknav">
         <button onClick={() => go(cur - 1)} disabled={cur === 0}>← Back</button>
-        <button className="primary" onClick={() => go(cur + 1)} disabled={cur === steps.length - 1}>Next →</button>
+        {cur < steps.length - 1 || !onCooked
+          ? <button className="primary" onClick={() => go(cur + 1)} disabled={cur === steps.length - 1}>Next →</button>
+          : marked === "yes"
+            ? <Link className="primary" to={back}>✓ Marked as cooked — back to recipe</Link>
+            : <button className="primary" disabled={marked === "busy"} onClick={markCooked}>✓ Mark as cooked</button>}
       </footer>
       <details className="cookall">
         <summary>All ingredients</summary>

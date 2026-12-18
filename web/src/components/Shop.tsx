@@ -178,7 +178,7 @@ function ShopRow({ i, s, open, onOpen, onSet }: {
       </label>
       {p ? (
         <div className="prod">
-          {p.image ? <img src={p.image} alt="" loading="lazy" /> : <span className="noimg" />}
+          {p.image ? <img src={p.image} alt="" loading="lazy" /> : <span className="pnoimg" />}
           <div className="grow">
             <div>{p.description}</div>
             <div className="muted small">{[p.size, p.price != null && (p.promo && p.promo < p.price
@@ -201,7 +201,7 @@ function ShopRow({ i, s, open, onOpen, onSet }: {
             <li key={c.upc}>
               <button className={`alt${k === s.pick ? " on" : ""}`} disabled={!c.pickup}
                 onClick={() => { onSet({ pick: k, qty: c.quantity, on: true }); onOpen(); }}>
-                {c.image ? <img src={c.image} alt="" loading="lazy" /> : <span className="noimg" />}
+                {c.image ? <img src={c.image} alt="" loading="lazy" /> : <span className="pnoimg" />}
                 <span className="grow">{c.description}<span className="muted small"> · {c.size}{c.price != null && ` · ${money(c.promo ?? c.price)}`}
                   {!c.in_stock && " · out of stock"}{!c.pickup && " · not for pickup"}</span></span>
               </button>

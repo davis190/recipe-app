@@ -217,3 +217,12 @@ SQS FIFO per thread, Cognito + Google with a PKCE SPA on S3/CloudFront, evals ha
 | New tracking | `usage.seen(pid, "web" | "slack")`: one write per person, channel and day (web API requests and Slack actions); `carts` counter on grocery sends. Same 40-day TTL rows as the caps | "Last seen" didn't exist; no new tables |
 | Privacy | Names only, never emails; only the ops channel. Family members without a login aren't counted as users | Logs stay id-only; the report is the owner's view |
 | Snapshot | A scan of the data table once a day (on-demand, small) | No counters to keep in sync; the table is the truth |
+
+## Cooked before + kitchen notes (2026-12-17)
+- One log per recipe (`RECIPE#<rid> COOKED#<cid>`): "we cooked it" with a day, a note, or both. Logged by a person
+  for their household; only the writer deletes. Notes follow rating visibility (household, fellow cookbook members,
+  their families when shared) and never appear on public share links.
+- "Cooked before" is per household: a logged cook, or anyone in the household rated the main version — you only rate
+  what you've made, so existing ratings count from day one without a backfill.
+- Listings and search read `ENTRY.cooked = {hid: last day}`, mirrored like ratings, so the `cooked=yes|no` filter
+  costs no extra queries. Cook mode's last step offers "Mark as cooked".

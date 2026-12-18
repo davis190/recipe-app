@@ -205,6 +205,9 @@ def accept_household_invite(person: dict, pid: str) -> dict:
 
     recipes.transfer_owner(person["pid"], pid)
     ratings.transfer(person["pid"], pid)
+    from recipeagent.domain import cooked
+
+    cooked.transfer(person["pid"], pid, target["household"])
     preferences.transfer(person, target["household"], pid)
     t.delete(f"HH#{person['household']}", f"MEMBER#{person['pid']}")
     t.put({**person, "status": "merged", "merged_into": pid, "sub": None, "email": None})
