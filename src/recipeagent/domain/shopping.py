@@ -310,7 +310,7 @@ def ai_choose(pid: str, lines: list[dict]) -> dict[int, int]:
                  for k, p in enumerate(x["products"], 1)]
     content = [{"type": "text", "text": "<lines>\n" + "\n".join(text) + "\n</lines>"}]
     try:
-        res = llm.structured("shopper", llm.prompt("shop"), content, PICK_SCHEMA)
+        res = llm.structured("shopper", llm.prompt("shop"), content, PICK_SCHEMA, pid=pid)
     except llm.ModelError:
         log.warning(json.dumps({"event": "shop_pick_failed", "lines": len(lines)}))
         return {}

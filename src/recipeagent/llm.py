@@ -62,8 +62,24 @@ def cost(model: str, tin: int, tout: int) -> float:
     return (tin * pin + tout * pout) / 1_000_000
 
 
-def structured(role: str, system: str, content: list[dict], schema: dict) -> Result:
-    """Run `role` and return JSON matching `schema` (structured outputs). Raises ModelError."""
+def _report(role: str, model: str, msg, ms: int, pid: str | None) -> None:
+    """App Hub usage event for one model call: who (their sign-in email), role, model, tokens. Never content;
+    never fails the call."""
+    try:
+        from recipeagent import apphub_usage
+        from recipeagent.domain import people
+
+        email = (people.get(pid) or {}).get("email") if pid else None
+        apphub_usage.report(app="recipeagent", model=model, tokens=apphub_usage.tokens_from(msg), email=email,
+                            agent=role, feature=role, ok=msg.stop_reason not in ("refusal", "max_tokens"),
+                            latency_ms=ms)
+    except Exception as e:
+        log.warning(json.dumps({"event": "apphub_report_failed", "error": type(e).__name__}))
+
+
+def structured(role: str, system: str, content: list[dict], schema: dict, pid: str | None = None) -> Result:
+    """Run `role` and return JSON matching `schema` (structured outputs). Raises ModelError.
+    `pid` (who it's for) only labels the App Hub usage event."""
     if fake := FAKE_ROLES.get(role) or FAKE:
         return Result(fake(role, system, content), "fake", 0, 0, 0.0, 0)
     import anthropic
@@ -98,6 +114,7 @@ def structured(role: str, system: str, content: list[dict], schema: dict) -> Res
         u = msg.usage
         log.info(json.dumps({"event": "model_call", "role": role, "model": spec["model"], "stop": msg.stop_reason,
                              "in": u.input_tokens, "out": u.output_tokens, "ms": ms}))
+        _report(role, spec["model"], msg, ms, pid)
         if msg.stop_reason == "refusal":
             last = "refusal"
             continue

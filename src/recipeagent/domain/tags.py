@@ -262,7 +262,7 @@ def autotag(rid: str, cbid: str, pid: str) -> list[str]:
     content = [{"type": "text", "text": f"<existing_tags>\n{vocab}\n</existing_tags>\n\n<recipe>\n"
                                         f"{_describe(doc, m.get('source') or {})}\n</recipe>"}]
     try:
-        res = llm.structured("tagger", llm.prompt("tag"), content, TAGGER_SCHEMA)
+        res = llm.structured("tagger", llm.prompt("tag"), content, TAGGER_SCHEMA, pid=pid)
     except llm.ModelError:
         log.warning(json.dumps({"event": "autotag_failed", "rid": rid}))
         return []

@@ -293,7 +293,7 @@ def run(job_id: str) -> dict:
         build = {"text": _text_source, "url": _web_source, "files": _files_source, "social": _social_source}[j["kind"]]
         src = build(j)
         _stage(j, "reading")
-        res = llm.structured("extractor", llm.prompt("extract"), src.content, schema.EXTRACTION)
+        res = llm.structured("extractor", llm.prompt("extract"), src.content, schema.EXTRACTION, pid=j["pid"])
         usage.record(j["pid"], usd=res.cost_usd)
         drafts = res.data.get("recipes") or []
         if not drafts:

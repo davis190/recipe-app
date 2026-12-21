@@ -83,7 +83,7 @@ def _install_fakes() -> None:
 
     real = llm.structured
 
-    def metered(role, system, content, schema_):
+    def metered(role, system, content, schema_, pid=None):    # pid only labels App Hub events: evals aren't usage
         t0 = time.monotonic()
         try:
             res = real(role, system, content, schema_)

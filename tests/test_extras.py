@@ -141,3 +141,31 @@ def test_recipe_view_counts_holding_cookbooks_the_caller_isnt_in(sign_in):
         recipes.get(b, rid)                                        # …but Bo can't see it any more
     own = next(c["cbid"] for c in cookbooks.list_for(a["pid"]) if c["cbid"] != fam)
     assert recipes.remove_from_cookbook(a, rid, own) is True     # the last cookbook holding it: deleted
+
+
+def test_app_hub_event_per_model_call_carries_email_and_tokens_never_content(sign_in, monkeypatch):
+    from types import SimpleNamespace
+
+    from recipeagent import apphub_usage, llm
+
+    sent = []
+    monkeypatch.setattr(apphub_usage, "report", lambda **kw: sent.append(kw))
+    me = sign_in("Pat", "pat@example.test")
+    msg = SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="secret recipe")],
+                          usage=SimpleNamespace(input_tokens=900, output_tokens=120, cache_read_input_tokens=50,
+                                                cache_creation_input_tokens=0))
+    llm._report("extractor", "claude-x", msg, 1234, me["pid"])
+    assert sent == [{"app": "recipeagent", "model": "claude-x", "email": "pat@example.test", "agent": "extractor",
+                     "feature": "extractor", "ok": True, "latency_ms": 1234,
+                     "tokens": {"input": 900, "output": 120, "cache_read": 50, "cache_write": 0}}]
+    llm._report("tagger", "claude-x", SimpleNamespace(**{**vars(msg), "stop_reason": "refusal"}), 5, None)
+    assert sent[1]["email"] is None and sent[1]["ok"] is False and "secret" not in repr(sent)
+
+
+def test_app_hub_report_never_raises_and_is_off_without_a_bus(monkeypatch):
+    from recipeagent import apphub_usage, llm
+
+    monkeypatch.setattr(apphub_usage, "BUS", "")
+    monkeypatch.setattr(apphub_usage, "_events", lambda: (_ for _ in ()).throw(AssertionError("no call")))
+    apphub_usage.report(app="recipeagent", model="m")              # no bus configured: nothing sent
+    llm._report("tagger", "m", object(), 1, "nobody")              # malformed message: logged, not raised

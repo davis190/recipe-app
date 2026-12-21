@@ -483,7 +483,7 @@ def draft(rid: str, propid: str) -> dict:
     try:
         if not usage.can_spend(p["by"]):
             raise llm.ModelError("Suggestions are paused for today (daily spending cap). Try again tomorrow.")
-        res = llm.structured("variation", llm.prompt("variation"), content, SCHEMA)
+        res = llm.structured("variation", llm.prompt("variation"), content, SCHEMA, pid=p["by"])
     except llm.ModelError as e:
         p |= {"status": "failed", "error": str(e)}
         t.put(p)

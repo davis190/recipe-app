@@ -14,6 +14,10 @@ Parameters:
   MonthlyBudgetUsd:
     Type: Number
     Default: 25
+  AppHubUsageBus:
+    Type: AWS::SSM::Parameter::Value<String>
+    Default: /recipeagent/apphub/usage_bus
+    Description: SSM - App Hub's usage event bus ARN (token counts per model call, no content)
   SiteDomain:
     Type: String
     Default: recipes.claytondavis.dev
@@ -77,6 +81,7 @@ Globals:
         DATA_TABLE: !Ref DataTable
         EVENTS_TABLE: !Ref EventsTable
         DATA_BUCKET: !Ref DataBucket
+        APPHUB_USAGE_BUS: !Ref AppHubUsageBus
         SITE_URL: !Sub https://${SiteDomain}
         HEALTH_FUNCTION: !Ref HealthFunctionArn
         HEALTH_CALLER_ROLE: !If [HasHealth, !GetAtt HealthCallerRole.Arn, "none"]
@@ -384,6 +389,10 @@ Resources:
         - DynamoDBCrudPolicy: { TableName: !Ref EventsTable }
         - S3CrudPolicy: { BucketName: !Ref DataBucket }
         - Statement:
+            - Sid: AppHubUsage      # App Hub usage events (llm._report)
+              Effect: Allow
+              Action: events:PutEvents
+              Resource: !Ref AppHubUsageBus
             - Sid: Claude      # model ids live in config/models.json; Anthropic models only
               Effect: Allow
               Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
