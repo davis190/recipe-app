@@ -133,6 +133,11 @@ PWA covers it), and posting to social networks.
 `/s/<random token>`: read-only, a chosen version (main by default), `noindex`, and revocable. It shows the
 recipe, the table, and the creator credit. It never shows ratings, family names, or preferences.
 
+### 3.4 Recipe card file
+For people who won't open the site: the recipe page and a public share link both offer the **recipe card** as a
+PNG or a PDF (Letter pages), with a *Share…* button for the phone's share sheet. It holds what a public link shows,
+at the version, scale, units and view (table or list) on screen.
+
 ---
 
 ## 4. Tabular recipe format

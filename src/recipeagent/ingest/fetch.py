@@ -67,14 +67,19 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_NoRedirect)
 
 
-def fetch(url: str, *, resolve=socket.getaddrinfo, opener=None) -> Page:
+PAGE_TYPES = ("html", "text", "json")
+
+
+def fetch(url: str, *, resolve=socket.getaddrinfo, opener=None, types: tuple[str, ...] = PAGE_TYPES,
+          accept: str = "text/html,application/xhtml+xml", timeout: float = TIMEOUT_S) -> Page:
+    """GET a public http(s) URL whose Content-Type contains one of `types` (pages by default)."""
     opener = opener or _opener
     for _ in range(MAX_REDIRECTS + 1):
         check_url(url, resolve)
         req = urllib.request.Request(url, headers={  # noqa: S310 — check_url allows only http(s) to public hosts
-            "User-Agent": UA, "Accept": "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.8"})
+            "User-Agent": UA, "Accept": accept, "Accept-Language": "en-US,en;q=0.8"})
         try:
-            resp = opener.open(req, timeout=TIMEOUT_S)
+            resp = opener.open(req, timeout=timeout)
         except urllib.error.HTTPError as e:
             if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
                 url = urljoin(url, e.headers["Location"])
@@ -86,7 +91,7 @@ def fetch(url: str, *, resolve=socket.getaddrinfo, opener=None) -> Page:
             raise FetchError("I couldn't reach that site.") from None
         with resp:
             ctype = resp.headers.get("Content-Type", "")
-            if "html" not in ctype and "text" not in ctype and "json" not in ctype:
+            if not any(t in ctype for t in types):
                 raise FetchError("That link isn't a web page I can read.")
             body = resp.read(MAX_BYTES + 1)
             if len(body) > MAX_BYTES:

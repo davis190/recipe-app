@@ -226,3 +226,19 @@ SQS FIFO per thread, Cognito + Google with a PKCE SPA on S3/CloudFront, evals ha
   what you've made, so existing ratings count from day one without a backfill.
 - Listings and search read `ENTRY.cooked = {hid: last day}`, mirrored like ratings, so the `cooked=yes|no` filter
   costs no extra queries. Cook mode's last step offers "Mark as cooked".
+
+## Recipe card download — PNG or PDF (2026-12-21)
+- For people who won't open the site: the recipe card as a picture (to text) or a PDF (to email or print). Recipe
+  page → *Cookbooks, tags & sharing* (any member, viewers too) and the public share page. *Share…* opens the phone's
+  share sheet with the file (Web Share API); *Download* everywhere.
+- Drawn on the server with Pillow (`card.py`, already in the deps layer), not in the browser: one renderer for the web
+  and Slack's table PNG, no new web dependency, and the same file on every device.
+- Content is exactly the public link's: title, credit and source, servings and times, photo, the table or the list,
+  notes. Built only from `render.view` and `shares.public_source`, so ratings, names and kitchen notes can't reach it.
+  It follows what's on screen: version, scale, units, table or list.
+- Font: Inter (SIL OFL, `src/recipeagent/fonts/`). Pillow's built-in font has no `–`, `é` or `½`, so ranges like
+  "1–2 tbsp" drew as boxes in Slack's table PNG too. Emoji are stripped (Inter has none).
+- PDF: Letter pages at the card's width (a wide table scales down to fit), raster at 2×; blocks that don't fit start
+  a new page, and a block taller than a page is cut between table rows or list lines. At most 12 pages.
+- Photo: the stored cover, else the source page's image through the SSRF-safe fetcher (images only, 4 s timeout).
+  A card over 4.3 MB drops the photo — Lambda responses cap at 6 MB and the file goes out base64.

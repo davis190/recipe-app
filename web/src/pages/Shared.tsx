@@ -4,6 +4,7 @@ import CookMode from "../components/CookMode";
 import ListView, { defaultView } from "../components/ListView";
 import { RecipeImage } from "../components/RecipeCard";
 import RecipeTable from "../components/RecipeTable";
+import SendCard from "../components/SendCard";
 import { Logo } from "../components/Icon";
 import type { PublicRecipe } from "../lib/types";
 
@@ -61,6 +62,7 @@ export default function Shared({ cook = false }: { cook?: boolean }) {
       </div>
       {shown === "table" ? <RecipeTable view={v} /> : <ListView v={v} />}
       {v.notes.length > 0 && <section className="card"><h2>Notes</h2><ul>{v.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></section>}
+      <section className="card"><SendCard path={`/public/shares/${token}/card?scale=${scale}&layout=${shown}`} title={v.title} auth={false} /></section>
       <p className="card cta">Shared with <strong>Recipes</strong> — save recipes from any site, video or cookbook photo in one tidy format. <Link to="/signin">Try it free →</Link></p>
     </article>
   );

@@ -10,6 +10,7 @@ import { CookedBadge, CookedPanel } from "../components/Cooked";
 import GroceryPanel from "../components/Grocery";
 import NutritionPanel from "../components/Nutrition";
 import ShareLinks from "../components/ShareLinks";
+import SendCard from "../components/SendCard";
 import { FeedbackBox, FeedbackList, HousePanel, ProposalCard, VersionBar } from "../components/Variations";
 import { api } from "../lib/api";
 import type { CookbookSummary, Proposal, RatingValue, RecipeResponse, ReviewItem, TagRef } from "../lib/types";
@@ -341,6 +342,7 @@ export default function Recipe() {
             </form>
           )}
         </div>
+        <SendCard path={`/recipes/${rid}/card?${qs}&layout=${shown}`} title={v.title} />
         {(data.is_owner || data.role !== "viewer") && <ShareLinks rid={rid!} version={data.version.n} isMain={data.version.main} />}
         {data.is_owner && <p><button className="link danger" onClick={remove}>Delete this recipe everywhere</button></p>}
       </details>

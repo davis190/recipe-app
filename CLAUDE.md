@@ -20,13 +20,13 @@ values (profile, ids) are in the gitignored `.env.local`: `set -a; source .env.l
     `preferences.py` (house preferences + conflicts), `grocery.py` (grocery list + check-offs), `shopping.py` (online grocery cart: store link, product picks — the `shopper` model chooses among the store's products, code checks it — packs to buy, add for pickup), `shares.py` (public
     share links), `nutrition.py` (healthagent nutrition per version, Log as meal — who sees it), `search.py` (word search + filters), `dedupe.py` (looks-like-the-same-dish), `schema.py` (extraction JSON schema + `normalize`: grounding, provenance, derived values, review
     list), `table.py` (tabular layout from the step graph), `units.py` (all unit math), `render.py` (display view)
-  - `imports.py` (import jobs: Source → extract → normalize → save + keep media), `ingest/` (`fetch.py`
+  - `card.py` (the recipe card as PNG / PDF, and Slack's table PNG; Pillow + bundled Inter font in `fonts/`), `imports.py` (import jobs: Source → extract → normalize → save + keep media), `ingest/` (`fetch.py`
     SSRF-safe fetch, `html.py` JSON-LD + readable text, `media.py` uploads + type checks, `pdf.py`, `video.py`
     ffmpeg stills, `transcribe.py`, `social.py` yt-dlp), `blobs.py` (S3 + in-memory twin), `llm.py` (Claude on Bedrock, structured output, fallbacks; `FAKE` in tests),
     `usage.py` (daily limits + per-person daily counters: spend estimate, imports, carts, active), `reports.py` (the daily ops report: spend by person, AWS bill via Cost Explorer, who's using it — names, never emails), `kroger.py` (Kroger API — Metro Market and Kroger's other stores: stores, products, cart add; `FAKE` in tests), `health.py` (healthagent client: assume role → cross-account invoke; `FAKE` in tests),
     `contract.py` + `config/health_contract.json` (the shared healthagent contract — identical file in both repos), `config/models.json` (the only place model ids live), `prompts/` (extract, tag, variation, shop)
   - `slack/` — `api.py` (Web API client; `FAKE` in tests), `verify.py`, `links.py` (Slack user ↔ person by email,
-    channel ↔ cookbook), `blocks.py` (cards), `render.py` (table PNG), `notify.py` (import results → thread)
+    channel ↔ cookbook), `blocks.py` (cards), `notify.py` (import results → thread)
   - `handlers/` — Lambda entry points: `web_api` (routes listed in its docstring), `import_worker` (import jobs,
     autotagging and suggested variations — the only Lambda with Bedrock; ffmpeg layer, 15 min), `slack_ingress` (verify + ack + enqueue), `slack_worker` (messages, buttons,
     `/recipe`), `ops_notifier` (SNS → Slack ops channel), `daily_report` (13:00 UTC schedule → ops channel; invoke with `{"today": "yyyy-mm-dd"}` to rerun), `integrations` (healthagent's calls: recipes.search; no HTTP route), `cognito_google` (custom

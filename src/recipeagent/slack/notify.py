@@ -7,10 +7,9 @@ from __future__ import annotations
 import json
 import logging
 
-from recipeagent import db
+from recipeagent import card, db
 from recipeagent.domain import people, recipes, render
 from recipeagent.slack import api, blocks, links
-from recipeagent.slack import render as png
 
 log = logging.getLogger()
 
@@ -21,7 +20,7 @@ def post_card(channel: str, thread_ts: str | None, viewer: dict, rid: str, cbid:
     entry = next((c for c in r["cookbooks"] if c["cbid"] == cbid), None)
     view = render.view(r["doc"])
     file_id = None
-    if view["table"]["prefer"] == "table" and (data := png.png(view)):
+    if view["table"]["prefer"] == "table" and (data := card.table_png(view)):
         try:
             file_id = api.upload_image(data, f"{rid}.png", f"{view['title']} as a table")
         except api.SlackError as e:

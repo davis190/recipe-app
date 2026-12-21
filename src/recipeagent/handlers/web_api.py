@@ -38,6 +38,8 @@ Routes (all under /api):
   GET    /recipes/{rid}/grocery?v=&scale=&units=   PUT …/grocery {key, on}   DELETE …/grocery ("new trip")
   GET    /recipes/{rid}/shares                 POST /recipes/{rid}/shares {version?}   DELETE …/shares/{token}
   GET    /public/shares/{token}?scale=&units=  NO AUTH — the shared recipe, nothing personal (shares.py)
+  GET    /recipes/{rid}/card?format=png|pdf&v=&scale=&units=&layout=table|list   the recipe card file (card.py)
+  GET    /public/shares/{token}/card?format=…&scale=&units=&layout=              NO AUTH — the same, shared version
   POST   /recipes/{rid}/nutrition {version?}   estimate again (healthagent; linked people only — nutrition.py)
   POST   /recipes/{rid}/log-meal {servings, version?, request_id?}   POST /recipes/{rid}/save-meal {version?, request_id?}
                                                pending proposals the person confirms in healthagent
@@ -55,13 +57,15 @@ Logs carry route, status and duration only.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import re
 import time
-from urllib.parse import unquote
+from dataclasses import dataclass
+from urllib.parse import quote, unquote
 
-from recipeagent import imports
+from recipeagent import card, imports
 from recipeagent.domain import (
     cookbooks,
     cooked,
@@ -84,7 +88,21 @@ log = logging.getLogger()
 log.setLevel(logging.INFO)
 
 
-def _resp(status: int, body: dict) -> dict:
+@dataclass
+class File:
+    """A download: bytes with a type and a name, sent base64 (API Gateway decodes it)."""
+    body: bytes
+    content_type: str
+    name: str
+
+
+def _resp(status: int, body: dict | File) -> dict:
+    if isinstance(body, File):
+        ascii_name = body.name.encode("ascii", "ignore").decode() or "recipe"
+        return {"statusCode": status, "isBase64Encoded": True, "body": base64.b64encode(body.body).decode(),
+                "headers": {"content-type": body.content_type, "cache-control": "no-store",
+                            "content-disposition": f'attachment; filename="{ascii_name}"; '
+                                                   f"filename*=UTF-8''{quote(body.name)}"}}
     return {"statusCode": status, "headers": {"content-type": "application/json", "cache-control": "no-store"},
             "body": json.dumps(body)}
 
@@ -99,8 +117,6 @@ def caller(event: dict) -> dict:
 def _body(event: dict) -> dict:
     raw = event.get("body") or "{}"
     if event.get("isBase64Encoded"):
-        import base64
-
         raw = base64.b64decode(raw).decode()
     if len(raw) > 64_000:
         raise Invalid("Request too large.")
@@ -536,10 +552,35 @@ def public_share(e, m):
     return shares.view(m[0], scale=_scale(q), system=q.get("units") or "both")
 
 
+def _card_file(e: dict, parts: dict) -> File:
+    q = _q(e)
+    fmt = q.get("format") or "png"
+    if fmt not in card.FORMATS:
+        raise Invalid("format must be png or pdf.")
+    from recipeagent.settings import get_settings
+
+    view = render.view(parts["doc"], scale=_scale(q), system=q.get("units") or "both")
+    data = card.render(view, parts["source"], fmt, photo=parts["photo"], layout=q.get("layout"),
+                       site_url=get_settings().site_url)
+    return File(data, card.FORMATS[fmt], card.filename(parts["title"], fmt))
+
+
+def recipe_card(p, e, m):
+    v = _q(e).get("v")
+    if v and not v.isdigit():
+        raise Invalid("v must be a version number.")
+    return _card_file(e, shares.card_for(p, m[0], int(v) if v else None))
+
+
+def public_card(e, m):
+    return _card_file(e, shares.public_card(m[0]))
+
+
 _ID = r"([a-z]{1,3}_[0-9a-f]{16})"
 _SLUG = r"([a-z0-9][a-z0-9-]{0,39})"
 _SHARE = r"([A-Za-z0-9_-]{10,64})"
-PUBLIC = [("GET", rf"/api/public/shares/{_SHARE}", public_share)]
+PUBLIC = [("GET", rf"/api/public/shares/{_SHARE}", public_share),
+          ("GET", rf"/api/public/shares/{_SHARE}/card", public_card)]
 ROUTES = [
     ("GET", r"/api/me", me),
     ("PATCH", r"/api/me", me_update),
@@ -606,6 +647,7 @@ ROUTES = [
     ("GET", rf"/api/recipes/{_ID}/grocery", grocery_get),
     ("PUT", rf"/api/recipes/{_ID}/grocery", grocery_check),
     ("DELETE", rf"/api/recipes/{_ID}/grocery", grocery_reset),
+    ("GET", rf"/api/recipes/{_ID}/card", recipe_card),
     ("GET", rf"/api/recipes/{_ID}/shares", share_list),
     ("POST", rf"/api/recipes/{_ID}/shares", share_create),
     ("DELETE", rf"/api/recipes/{_ID}/shares/{_SHARE}", share_revoke),

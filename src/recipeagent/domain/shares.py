@@ -4,6 +4,9 @@
   can revoke it. A link follows the main version unless it was made for a specific version.
 - The public view is the recipe, the table and the creator credit — never ratings, people's names, feedback,
   preferences or which cookbooks hold it. A revoked link, or one whose recipe is gone, is a plain 404.
+- The recipe card (a PNG or PDF to send to someone, card.py) carries exactly what a public link shows. Anyone
+  who can see the recipe can make one — viewers too, since it's no more than they can read — and anyone with a
+  live public link can make one of the shared version.
 
 Items (data table):
   SHARE#<token>  META           rid, n (None = main), by, at, revoked?
@@ -12,9 +15,10 @@ Items (data table):
 
 from __future__ import annotations
 
+import logging
 import secrets
 
-from recipeagent import db
+from recipeagent import blobs, db
 from recipeagent.domain import ids, recipes, render
 from recipeagent.domain.errors import Forbidden, Invalid, NotFound
 
@@ -69,17 +73,61 @@ def revoke(actor: dict, rid: str, token: str) -> None:
     db.data().put({**db.data().get(f"SHARE#{token}", "META"), "revoked": True, "revoked_at": now})
 
 
-def view(token: str, *, scale: float = 1.0, system: str = "both") -> dict:
-    """Anonymous: the shared recipe with nothing personal in it."""
+def _shared(token: str) -> tuple[dict, dict]:
     if not isinstance(token, str) or not 10 <= len(token) <= 64:
         raise NotFound("This link doesn't work any more.")
     s = db.data().get(f"SHARE#{token}", "META")
     m = recipes._meta(s["rid"]) if s and not s.get("revoked") else None
     if not m:
         raise NotFound("This link doesn't work any more.")
-    v = recipes.version(s["rid"], s["n"] or m["main"])
+    return m, recipes.version(s["rid"], s["n"] or m["main"])
+
+
+def public_source(m: dict) -> dict:
+    """The creator credit and where it came from — no import details, no who-added-it."""
     src = m.get("source") or {}
-    source = {k: src.get(k) for k in ("kind", "url", "site", "platform", "creator", "posted_at")}
-    return {"title": m["title"], "image": recipes.image_url(m), "source": source,
+    return {k: src.get(k) for k in ("kind", "url", "site", "platform", "creator", "posted_at")}
+
+
+def view(token: str, *, scale: float = 1.0, system: str = "both") -> dict:
+    """Anonymous: the shared recipe with nothing personal in it."""
+    m, v = _shared(token)
+    return {"title": m["title"], "image": recipes.image_url(m), "source": public_source(m),
             "view": render.view(v["doc"], scale=scale, system=system)}
+
+
+# ── recipe cards ────────────────────────────────────────────────────────────
+
+PHOTO_TIMEOUT_S = 4
+
+
+def _photo(m: dict) -> bytes | None:
+    """The recipe's picture: its stored cover, else the source page's image (SSRF-safe fetch). None if neither
+    loads — a card without a photo beats no card."""
+    try:
+        if m.get("image_key"):
+            return blobs.get(m["image_key"])[0]
+        if m.get("image"):
+            from recipeagent.ingest import fetch
+
+            return fetch.fetch(m["image"], types=("image/",), accept="image/*",
+                               timeout=PHOTO_TIMEOUT_S).body
+    except Exception:
+        logging.getLogger().info('{"event": "card_photo_unavailable"}')
+    return None
+
+
+def _card(m: dict, doc: dict) -> dict:
+    return {"title": m["title"], "doc": doc, "source": public_source(m), "photo": _photo(m)}
+
+
+def card_for(actor: dict, rid: str, n: int | None = None) -> dict:
+    """What goes on a member's card: the version they're looking at, the credit and the photo."""
+    m, _ = recipes.require(actor, rid)
+    return _card(m, recipes.version(rid, int(n) if n else m["main"])["doc"])
+
+
+def public_card(token: str) -> dict:
+    m, v = _shared(token)
+    return _card(m, v["doc"])
 

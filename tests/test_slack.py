@@ -9,11 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from recipeagent import llm
+from recipeagent import card, llm
 from recipeagent.domain import cookbooks, people, recipes, render, schema
 from recipeagent.handlers import ops_notifier, slack_ingress, slack_worker
 from recipeagent.slack import api, links
-from recipeagent.slack import render as png
 
 FIX = Path(__file__).parent / "fixtures"
 SOURCE = (FIX / "brownie_source.txt").read_text()
@@ -226,7 +225,7 @@ def test_show_list_button_and_duplicate_flow(slack, monkeypatch):
 
 def test_table_png_renders():
     doc = schema.normalize(DRAFT["recipes"][0], SOURCE)
-    data = png.png(render.view(doc))
+    data = card.table_png(render.view(doc))
     assert data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) > 10_000
 
 
