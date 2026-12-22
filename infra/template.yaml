@@ -16,7 +16,7 @@ Parameters:
     Default: 25
   AppHubUsageBus:
     Type: AWS::SSM::Parameter::Value<String>
-    Default: /recipeagent/apphub/usage_bus
+    Default: /apphub/usage_bus
     Description: SSM - App Hub's usage event bus ARN (token counts per model call, no content)
   SiteDomain:
     Type: String
@@ -82,6 +82,7 @@ Globals:
         EVENTS_TABLE: !Ref EventsTable
         DATA_BUCKET: !Ref DataBucket
         APPHUB_USAGE_BUS: !Ref AppHubUsageBus
+        APPHUB_FEEDBACK_BUCKET: !Sub apphub-feedback-${AWS::AccountId}
         SITE_URL: !Sub https://${SiteDomain}
         HEALTH_FUNCTION: !Ref HealthFunctionArn
         HEALTH_CALLER_ROLE: !If [HasHealth, !GetAtt HealthCallerRole.Arn, "none"]
@@ -343,6 +344,14 @@ Resources:
         - DynamoDBCrudPolicy: { TableName: !Ref DataTable }
         - DynamoDBCrudPolicy: { TableName: !Ref EventsTable }
         - Statement:
+            - Sid: AppHubFeedback      # bugs and ideas (feedback_log.py; store made by App Hub's StackSet)
+              Effect: Allow
+              Action: dynamodb:PutItem
+              Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/apphub-feedback
+            - Sid: AppHubFeedbackFiles
+              Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub arn:aws:s3:::apphub-feedback-${AWS::AccountId}/*
             - Sid: Media        # presigned upload POSTs (uploads/) and GETs (media/); verify uploads; delete media
               Effect: Allow
               Action: [s3:PutObject, s3:GetObject, s3:DeleteObject]
@@ -541,6 +550,14 @@ Resources:
         - DynamoDBCrudPolicy: { TableName: !Ref EventsTable }
         - S3CrudPolicy: { BucketName: !Ref DataBucket }
         - Statement:
+            - Sid: AppHubFeedback      # bugs and ideas (feedback_log.py; store made by App Hub's StackSet)
+              Effect: Allow
+              Action: dynamodb:PutItem
+              Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/apphub-feedback
+            - Sid: AppHubFeedbackFiles
+              Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub arn:aws:s3:::apphub-feedback-${AWS::AccountId}/*
             - Effect: Allow
               Action: ssm:GetParameter
               Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/slack/*

@@ -129,6 +129,10 @@ def on_reply(m: dict, person: dict, text: str) -> None:
 
 def on_message(m: dict) -> None:
     team, channel, user = m["team"], m["channel"], m["user"]
+    from recipeagent import feedback_log
+
+    if feedback_log.from_slack(m):          # "@recipes log this bug …" → App Hub feedback
+        return
     if m.get("thread_ts"):
         person = links.person_for(team, user)
         if person:

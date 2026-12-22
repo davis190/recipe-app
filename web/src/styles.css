@@ -397,3 +397,4 @@ h2.inline { display: inline; margin: 0; }
 .cookedform .check { white-space: nowrap; margin-top: 0; }
 .cooklog { margin-top: 10px; }
 .tag.cookedtag { left: auto; right: 8px; background: var(--accent); color: var(--accent-ink); }
+.foot { margin-top: 40px; padding: 14px 0 8px; border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); text-align: center; }

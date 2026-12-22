@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { FeedbackLink } from "./components/FeedbackLink";
 import Icon, { Logo } from "./components/Icon";
 import { api } from "./lib/api";
 import { isLoggedIn } from "./lib/auth";
@@ -40,6 +41,9 @@ function Shell({ children }: { children: React.ReactNode }) {
         {pathname !== "/add" && <Link to="/add" className="primary addbtn"><Icon name="plus" size={18} /> Add recipe</Link>}
       </header>
       <main>{children}</main>
+      <footer className="foot">
+        <FeedbackLink send={(b) => api<{ id: string }>("/feedback", { method: "POST", body: JSON.stringify(b) })} />
+      </footer>
       <nav className="tabbar" aria-label="Main">
         {TABS.map((t) => (
           <NavLink key={t.to} to={t.to} end={t.end}><Icon name={t.icon} size={22} /><span>{t.label}</span>{badge(t.to)}</NavLink>

@@ -76,10 +76,12 @@ def handle_event(payload: dict) -> dict:
         return _resp(200)
     reply = bool(ev.get("thread_ts")) and ev.get("thread_ts") != ev.get("ts")
     if reply:
+        from recipeagent import feedback_log
         from recipeagent.slack import links
 
-        if not links.thread_recipes(team, ev.get("channel"), ev["thread_ts"]):
-            return _resp(200)      # replies elsewhere are conversation, not for the bot
+        if not links.thread_recipes(team, ev.get("channel"), ev["thread_ts"]) \
+                and not feedback_log.wants_log(ev.get("text") or ""):
+            return _resp(200)      # replies elsewhere are conversation, not for the bot ("@recipes log this bug" is)
     files = [{k: f.get(k) for k in FILE_FIELDS} for f in ev.get("files") or []]
     msg = {"kind": "message", "team": team, "channel": ev.get("channel"), "user": ev["user"], "ts": ev.get("ts"),
            "text": ev.get("text") or "", "files": files}

@@ -360,3 +360,55 @@ def test_thread_reply_is_feedback_and_buttons_accept_and_save_preference(slack, 
     dm = slack.sent("chat.postMessage")[-1]
     assert dm["channel"] == "U1" and "Draft a variation" in json.dumps(dm["blocks"])
     assert variations.unseen(alex) == 1
+
+
+def test_log_this_bug_keeps_the_thread_and_skips_import(slack, monkeypatch):
+    from recipeagent import apphub_feedback
+
+    logged = []
+    monkeypatch.setattr(api, "bot_user_id", lambda: "UBOT")
+    monkeypatch.setattr(apphub_feedback, "log", lambda **kw: logged.append(kw) or "FB-ABCDEF")
+    thread = [{"user": "U1", "text": "https://example.test/pie imported the wrong pie", "ts": "100.1"},
+              {"user": "U1", "text": "<@UBOT> log this bug", "ts": "100.3",
+               "files": [{"name": "s.png", "mimetype": "image/png", "url_private": "https://files.slack.com/s"}]}]
+    real = slack.call
+    slack.call = lambda method, payload: {"messages": thread} if method == "conversations.replies" else real(method, payload)
+    run(msg("<@UBOT> log this bug", channel="C1", ts="100.3") | {"thread_ts": "100.1"})
+    kw = logged[0]
+    assert kw["app"] == "recipeagent" and kw["source"] == "slack" and kw["text"] == ""
+    assert [m["ts"] for m in kw["context"]["messages"]] == ["100.1", "100.3"] and kw["context"]["thread_ts"] == "100.1"
+    assert kw["files"][0][0] == "s.png" and kw["reporter"]["slack"] == "U1"
+    assert any("FB-ABCDEF" in p["text"] for p in slack.sent("chat.postMessage"))
+    assert not slack.sent("reactions.add")                       # no import started for the URL in the thread
+
+
+def test_top_level_log_request_logs_only_that_message(slack, monkeypatch):
+    from recipeagent import apphub_feedback
+
+    logged = []
+    monkeypatch.setattr(api, "bot_user_id", lambda: "UBOT")
+    monkeypatch.setattr(apphub_feedback, "log", lambda **kw: logged.append(kw) or "FB-ABCDEF")
+    real = slack.call
+    slack.call = lambda method, payload: ({"messages": [{"user": "U1", "text": "<@UBOT> log a feature: meal plans", "ts": "100.1"},
+                                                        {"user": "U2", "text": "yes!", "ts": "100.2"}]}
+                                          if method == "conversations.replies" else real(method, payload))
+    run(msg("<@UBOT> log a feature: meal plans", channel="C1"))
+    assert logged[0]["text"] == "meal plans" and len(logged[0]["context"]["messages"]) == 1
+
+
+def test_plain_mentions_are_not_feedback(slack, monkeypatch):
+    from recipeagent import feedback_log
+
+    monkeypatch.setattr(api, "bot_user_id", lambda: "UBOT")
+    assert not feedback_log.wants_log("<@UBOT> log this")
+    assert not feedback_log.wants_log("log this bug")              # not addressed to the bot
+    assert feedback_log.wants_log("<@UBOT> log this bug: the timer resets")
+
+
+def test_ingress_passes_log_requests_in_threads_without_recipes(slack, monkeypatch):
+    monkeypatch.setattr(api, "bot_user_id", lambda: "UBOT")
+    ev = {"type": "message", "user": "U1", "channel": "C1", "ts": "200.2", "thread_ts": "200.1"}
+    slack_ingress.handler(event(ev | {"text": "just chatting"}), None)
+    assert not slack_ingress.SENT
+    slack_ingress.handler(event(ev | {"text": "<@UBOT> log this bug", "ts": "200.3"}), None)
+    assert len(slack_ingress.SENT) == 1

@@ -581,8 +581,19 @@ _SLUG = r"([a-z0-9][a-z0-9-]{0,39})"
 _SHARE = r"([A-Za-z0-9_-]{10,64})"
 PUBLIC = [("GET", rf"/api/public/shares/{_SHARE}", public_share),
           ("GET", rf"/api/public/shares/{_SHARE}/card", public_card)]
+def feedback(p, e, _m):
+    """The footer's "Report a problem or idea" → App Hub feedback (this account's store)."""
+    from recipeagent import feedback_log
+
+    try:
+        return feedback_log.from_web(p, e)
+    except ValueError as x:
+        raise Invalid(str(x)) from None
+
+
 ROUTES = [
     ("GET", r"/api/me", me),
+    ("POST", r"/api/feedback", feedback),
     ("PATCH", r"/api/me", me_update),
     ("POST", r"/api/me/health", me_health),
     ("GET", r"/api/shop", shop_status),

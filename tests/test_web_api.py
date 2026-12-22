@@ -90,3 +90,14 @@ def test_site_deployer_publishes_zip_config_and_invalidates():
     assert keys["index.html"]["CacheControl"] == "no-cache"
     assert "immutable" in keys["assets/app-123.js"]["CacheControl"]
     assert json.loads(keys["config.json"]["Body"]) == {"clientId": "c"} and inval
+
+
+def test_footer_feedback_goes_to_app_hub_as_the_signed_in_person(monkeypatch):
+    from recipeagent import apphub_feedback
+    from recipeagent.handlers import web_api
+
+    got = []
+    monkeypatch.setattr(apphub_feedback, "web_submit", lambda **kw: got.append(kw) or "FB-WEBWEB")
+    ev = {"body": json.dumps({"text": "the timer resets", "page": "/r/1", "screenshot": "data:image/png;base64," + "A" * 100_000})}
+    assert web_api.feedback({"pid": "p1", "email": "pat@example.test"}, ev, {}) == {"id": "FB-WEBWEB"}
+    assert got[0]["email"] == "pat@example.test" and got[0]["body"]["page"] == "/r/1"
