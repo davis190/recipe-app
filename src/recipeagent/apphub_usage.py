@@ -26,8 +26,26 @@ import os
 from typing import Any
 
 log = logging.getLogger("apphub_usage")
-BUS = os.environ.get("APPHUB_USAGE_BUS", "")      # public repo: the ARN comes from SSM via the template
+BUS = os.environ.get("APPHUB_USAGE_BUS", "")      # public repo: no ARN here — read from SSM at runtime instead
 _client = None
+_bus_read = False
+
+
+def _bus() -> str:
+    """The bus ARN: APPHUB_USAGE_BUS, else the SSM parameter named in APPHUB_USAGE_BUS_PARAM (read once per container)."""
+    global BUS, _bus_read
+    if BUS or _bus_read:
+        return BUS
+    _bus_read = True
+    name = os.environ.get("APPHUB_USAGE_BUS_PARAM")
+    if name:
+        try:
+            import boto3
+
+            BUS = boto3.client("ssm").get_parameter(Name=name)["Parameter"]["Value"]
+        except Exception as e:  # no bus → no reporting; never break the app
+            log.debug("apphub usage bus unreadable: %s", type(e).__name__)
+    return BUS
 
 
 def _events():
@@ -74,7 +92,7 @@ def tokens_from(result: Any) -> dict[str, int]:
 def report(*, app: str, model: str, tokens: dict[str, int] | None = None, email: str | None = None,
            slack_user: str | None = None, slack_team: str | None = None, agent: str | None = None,
            feature: str | None = None, ok: bool = True, latency_ms: int | None = None) -> None:
-    if os.environ.get("APPHUB_USAGE", "").lower() == "off" or not BUS:
+    if os.environ.get("APPHUB_USAGE", "").lower() == "off" or not _bus():
         return
     user: dict[str, str] = {}
     if email:
@@ -85,7 +103,7 @@ def report(*, app: str, model: str, tokens: dict[str, int] | None = None, email:
               "tokens": tokens or {}, "ok": ok, "latency_ms": latency_ms}
     try:
         r = _events().put_events(Entries=[{"Source": "apphub.usage", "DetailType": "llm.call",
-                                           "Detail": json.dumps(detail), "EventBusName": BUS}])
+                                           "Detail": json.dumps(detail), "EventBusName": _bus()}])
         if r.get("FailedEntryCount"):
             log.debug("apphub usage event not accepted: %s", r["Entries"][0].get("ErrorCode"))
     except Exception as e:  # never let reporting break the app
