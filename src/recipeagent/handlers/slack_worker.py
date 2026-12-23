@@ -342,6 +342,11 @@ def handler(event, _context):
     for rec in event.get("Records", []):
         m = json.loads(rec["body"])
         try:
+            if m["kind"] == "message":
+                from recipeagent import apphub_usage
+
+                apphub_usage.event(app="recipeagent", action="slack_message", slack_user=m.get("user"),
+                                   slack_team=m.get("team"))
             HANDLERS[m["kind"]](m)
         except api.SlackError as e:
             log.warning(json.dumps({"event": "slack_error", "kind": m["kind"], "code": e.code}))

@@ -682,6 +682,20 @@ def _seen(p: dict) -> None:
         log.warning(json.dumps({"event": "seen_failed"}))
 
 
+# App Hub Activity: these routes count as an action by the signed-in person (name only, never content)
+WEB_ACTIONS = {"import_start": "recipe_import", "recipe_rate": "recipe_rate", "log_meal": "meal_log",
+               "shop_cart": "cart_send", "cb_share": "cookbook_share", "cb_create": "cookbook_create"}
+
+
+def _activity(name: str, event) -> None:
+    action = WEB_ACTIONS.get(name)
+    if action:
+        from recipeagent import apphub_usage
+
+        claims = ((event.get("requestContext") or {}).get("authorizer") or {}).get("jwt", {}).get("claims", {})
+        apphub_usage.event(app="recipeagent", action=action, email=claims.get("email"))
+
+
 def handler(event, _context):
     t0 = time.time()
     method = ((event.get("requestContext") or {}).get("http") or {}).get("method", "GET")
@@ -702,6 +716,8 @@ def handler(event, _context):
     except Exception:
         log.exception("web api error")
         out = _resp(500, {"error": "Something went wrong."})
+    if out["statusCode"] == 200 and not public:
+        _activity(name, event)
     log.info(json.dumps({"event": "web_api", "route": name, "status": out["statusCode"],
                          "ms": int((time.time() - t0) * 1000)}))
     return out

@@ -241,6 +241,7 @@ Resources:
   WebUserPool:
     Type: AWS::Cognito::UserPool
     Properties:
+      LambdaConfig: { PreTokenGeneration: !GetAtt SignInActivityFunction.Arn }
       UserPoolName: !Sub recipeagent-${Stage}-web
       UsernameAttributes: [email]
       AutoVerifiedAttributes: [email]
@@ -248,6 +249,32 @@ Resources:
       Schema:
         - { Name: email, AttributeDataType: String, Mutable: true, Required: true }
         - { Name: name, AttributeDataType: String, Mutable: true, Required: false }
+
+  # App Hub Activity: sign-in → "login", token refresh → "session" (email + app id only). Never blocks a sign-in.
+  SignInActivityFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub recipeagent-${Stage}-web-signin-activity
+      Handler: recipeagent.apphub_signin.handler
+      MemorySize: 256
+      Timeout: 4
+      Environment: { Variables: { APPHUB_APP: recipeagent } }
+      Policies:
+        - Statement:      # App Hub usage + activity events: names and counts, never content
+            - Effect: Allow
+              Action: events:PutEvents
+              Resource: !Sub arn:aws:events:${AWS::Region}:*:event-bus/apphub-usage
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/apphub/usage_bus
+
+  SignInActivityPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !GetAtt SignInActivityFunction.Arn
+      Principal: cognito-idp.amazonaws.com
+      SourceArn: !GetAtt WebUserPool.Arn
 
   # Google client id + secret are SSM SecureStrings (web/google_client_id, google-oauth = {"client_secret": …}),
   # which CloudFormation can't pass to a Cognito IdP — a custom resource sets the provider up.
@@ -337,6 +364,13 @@ Resources:
         Variables:
           IMPORT_WORKER: !Ref ImportWorkerFunction
       Policies:
+        - Statement:      # App Hub usage + activity events: names and counts, never content
+            - Effect: Allow
+              Action: events:PutEvents
+              Resource: !Sub arn:aws:events:${AWS::Region}:*:event-bus/apphub-usage
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/apphub/usage_bus
         - DynamoDBCrudPolicy: { TableName: !Ref DataTable }
         - DynamoDBCrudPolicy: { TableName: !Ref EventsTable }
         - Statement:
@@ -546,6 +580,13 @@ Resources:
         Variables:
           IMPORT_WORKER: !Ref ImportWorkerFunction
       Policies:
+        - Statement:      # App Hub usage + activity events: names and counts, never content
+            - Effect: Allow
+              Action: events:PutEvents
+              Resource: !Sub arn:aws:events:${AWS::Region}:*:event-bus/apphub-usage
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/apphub/usage_bus
         - DynamoDBCrudPolicy: { TableName: !Ref DataTable }
         - DynamoDBCrudPolicy: { TableName: !Ref EventsTable }
         - S3CrudPolicy: { BucketName: !Ref DataBucket }

@@ -5,6 +5,7 @@ import pytest
 # Local mode: in-memory tables, no AWS. Synthetic emails only.
 for k in ("DATA_TABLE", "EVENTS_TABLE", "DATA_BUCKET"):
     os.environ.pop(k, None)
+os.environ["APPHUB_USAGE"] = "off"      # no App Hub events from tests
 
 
 @pytest.fixture(autouse=True)
